@@ -1,0 +1,30 @@
+#pragma once
+// Progressao de dificuldade: todos os parametros que mudam de fase para fase ficam aqui.
+// Para ajustar o balanceamento, mexa apenas em forLevel().
+#include <algorithm>
+
+namespace pac {
+
+struct Difficulty {
+    int tickMs{125};           // duracao de um passo do jogo (menor = tudo mais rapido)
+    float ghostSpeed{0.70f};   // passos do fantasma por passo do jogador (1.0 = mesma velocidade)
+    int frightTicks{56};       // duracao do efeito da pastilha de poder (em passos)
+    int scatterTicks{56};      // fase de dispersao (fantasmas vao para os cantos)
+    int chaseTicks{160};       // fase de perseguicao
+    float releaseScale{1.0f};  // multiplica o tempo para os fantasmas sairem da casa
+
+    // level: 1, 2, 3, ...
+    static Difficulty forLevel(int level) {
+        const int n = std::max(0, level - 1); // niveis ja vencidos
+        Difficulty d;
+        d.tickMs       = std::max(80, 125 - 5 * n);            // 125 ms -> 80 ms (nivel 10)
+        d.ghostSpeed   = std::min(1.00f, 0.70f + 0.05f * n);   // 70% -> 100% da velocidade do jogador (nivel 7)
+        d.frightTicks  = std::max(8, 56 - 6 * n);              // 7 s -> ~1 s
+        d.scatterTicks = std::max(16, 56 - 6 * n);             // menos tempo de folga
+        d.chaseTicks   = std::min(400, 160 + 20 * n);          // mais tempo perseguindo
+        d.releaseScale = std::max(0.30f, 1.0f - 0.10f * n);    // fantasmas saem da casa mais cedo
+        return d;
+    }
+};
+
+} // namespace pac
