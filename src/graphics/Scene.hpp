@@ -2,6 +2,7 @@
 // Tipos que o jogo usa para DESCREVER a cena. O GraphicsManager le essas
 // descricoes e decide sprites, posicoes em pixels e animacoes.
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,8 +17,12 @@ struct DrawInfo {
     SpriteKind kind{SpriteKind::Player};
     int id{0};                 // qual fantasma (0..3); ignorado para o jogador
     int x{0}, y{0};            // celula atual
-    int prevX{0}, prevY{0};    // celula no passo anterior (para interpolar)
+    int prevX{0}, prevY{0};    // celula de onde o ultimo movimento partiu (para interpolar)
     int dx{0}, dy{0};          // direcao
+    // Interpolacao: o movimento comecou em (prevX,prevY) no instante moveStartUs e dura periodUs
+    // (= tempo entre execucoes da entidade; maior = mais lenta). Tempo em us do steady_clock.
+    std::int64_t moveStartUs{0};
+    float periodUs{1.0f};
 };
 
 // Tudo que pode ser desenhado como sprite implementa isto.
@@ -36,10 +41,18 @@ public:
     virtual char tile(int x, int y) const = 0; // '#', '.', 'o', '-', ' '
 };
 
+// Fornece o estado ATUAL do mapa a quem desenha. O GraphicsManager chama snapshot() sozinho, na
+// propria thread, a cada quadro: a copia e consistente e o Game nao precisa publicar o mapa.
+class IMapProvider {
+public:
+    virtual ~IMapProvider() = default;
+    virtual std::shared_ptr<const ITileSource> snapshot() const = 0;
+};
+
 // Dados do quadro atual.
 struct FrameInfo {
     GamePhase phase{GamePhase::Ready};
-    float alpha{1.0f};         // interpolacao entre passos logicos (so vale em Playing)
+    std::int64_t nowUs{0};     // instante do desenho (a thread grafica preenche): base da interpolacao
     long tick{0};
     float cell{20.0f};         // tamanho da celula em pixels
     float originX{0.0f};       // deslocamento horizontal do labirinto

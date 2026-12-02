@@ -11,7 +11,12 @@ struct Difficulty {
     int frightTicks{56};       // duracao do efeito da pastilha de poder (em passos)
     int scatterTicks{56};      // fase de dispersao (fantasmas vao para os cantos)
     int chaseTicks{160};       // fase de perseguicao
-    float releaseScale{1.0f};  // multiplica o tempo para os fantasmas sairem da casa
+    float releaseScale{1.0f};  // multiplica a % de pontos comidos que libera cada fantasma da casa
+
+    // Velocidade = tempo entre duas execucoes da entidade (cada execucao anda SEMPRE 1 celula):
+    // quanto MAIOR o periodo, MENOR a velocidade.
+    float playerPeriodMs() const { return static_cast<float>(tickMs); }
+    float ghostPeriodMs() const { return static_cast<float>(tickMs) / ghostSpeed; }
 
     // level: 1, 2, 3, ...
     static Difficulty forLevel(int level) {
@@ -22,7 +27,7 @@ struct Difficulty {
         d.frightTicks  = std::max(8, 56 - 6 * n);              // 7 s -> ~1 s
         d.scatterTicks = std::max(16, 56 - 6 * n);             // menos tempo de folga
         d.chaseTicks   = std::min(400, 160 + 20 * n);          // mais tempo perseguindo
-        d.releaseScale = std::max(0.30f, 1.0f - 0.10f * n);    // fantasmas saem da casa mais cedo
+        d.releaseScale = std::max(0.30f, 1.0f - 0.10f * n);    // % de saida: 100% -> 30% do valor base (fase 8)
         return d;
     }
 };

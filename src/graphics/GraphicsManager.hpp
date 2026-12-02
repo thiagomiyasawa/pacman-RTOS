@@ -13,15 +13,29 @@
 
 namespace pac {
 
+class StateQueue;
+struct GameState;
+
 class GraphicsManager {
 public:
     explicit GraphicsManager(std::unique_ptr<IGraphicsAdapter> port);
 
     bool init(const std::string& title, int width, int height);
+    // Fila de quadros do jogo: render() consome o que o Game postou e desenha o mais novo,
+    // interpolando o movimento pelo tempo decorrido desde o ultimo passo logico.
+    void attachFrames(StateQueue* frames) { frames_ = frames; }
+    // Mapa: o proprio gerenciador coleta o estado do labirinto a cada quadro (nao vem no quadro do Game).
+    void attachMap(const IMapProvider* map) { map_ = map; }
+    // Entidades: o gerenciador le o estado visual de cada uma direto do local compartilhado dela
+    // (so a entidade escreve); nao vem no quadro do Game.
+    void attachEntities(std::vector<const IDrawable*> entities) { entities_ = std::move(entities); }
+    void render();
+
     bool loadSprites();           // cria as texturas dos sprites embutidos
     void shutdown();
 
     // --- cena ---
+    void pumpEvents(); // so na thread grafica (dona da janela)
     void beginFrame(Color background);
     void drawMaze(const ITileSource& maze, const FrameInfo& frame, bool flash, bool showPellets);
     void drawEntities(const std::vector<const IDrawable*>& entities, const FrameInfo& frame);
@@ -47,6 +61,10 @@ private:
 
     std::unique_ptr<IGraphicsAdapter> port_;
     Sprites sprites_{};
+    StateQueue* frames_{nullptr};
+    const IMapProvider* map_{nullptr};
+    std::vector<const IDrawable*> entities_; // fontes de estado visual (uma por entidade)
+    std::shared_ptr<const GameState> current_; // ultimo quadro consumido
 };
 
 } // namespace pac
