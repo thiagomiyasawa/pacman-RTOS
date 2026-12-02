@@ -25,6 +25,9 @@ public:
     virtual bool initialize(const std::string& title, int width, int height) = 0;
     virtual void shutdown() = 0;
 
+    // processa eventos da janela; deve rodar na MESMA thread que criou a janela
+    virtual void pumpEvents() {}
+
     // quadro
     virtual void clear(Color color) = 0;
     virtual void present() = 0;

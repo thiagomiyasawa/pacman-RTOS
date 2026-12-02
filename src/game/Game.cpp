@@ -1,6 +1,7 @@
 #include "game/Game.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace pac {
 
@@ -8,13 +9,35 @@ namespace {
 
 constexpr int kDeathTicks = 24;
 
-constexpr Color kBlack{0, 0, 0, 255};
-
 } // namespace
 
-Game::Game(std::vector<Maze> mazes) : mazes_(std::move(mazes)) {
+Game::Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads)
+    : threads_(threads), mazes_(std::move(mazes)), direction_(direction) {
     newGame();
     openMenu();
+
+    // uma tarefa periodica por entidade (jogador + 4 fantasmas); ociosas ate o jogo rodar
+    static const char* const kNames[] = {"Player", "Chaser", "Ambush", "Flank", "Shy"};
+    for (std::size_t i = 0; i < kEntities; ++i)
+        entityThreads_.push_back(threads_.createPeriodicThread(
+            ThreadSpec{kNames[i], i == 0 ? prio::Player : prio::Ghost}, [this, i] { return entityCycle(i); }));
+}
+
+std::vector<std::unique_ptr<SharedEntityState>> Game::makeViews(IThreadAdapter& threads) {
+    std::vector<std::unique_ptr<SharedEntityState>> v;
+    for (std::size_t i = 0; i < kEntities; ++i) v.push_back(std::make_unique<SharedEntityState>(threads));
+    return v;
+}
+
+std::vector<const IDrawable*> Game::entityViews() const {
+    std::vector<const IDrawable*> v;
+    for (const auto& s : views_) v.push_back(s.get());
+    return v;
+}
+
+Game::~Game() {
+    shutdown_ = true;
+    entityThreads_.clear(); // junta as tarefas das entidades antes de destruir o resto
 }
 
 // A janela cabe no maior mapa da biblioteca; os menores ficam centralizados.
@@ -42,7 +65,7 @@ void Game::openMenu() {
 
 void Game::openPause() {
     pauseMenu_.reset();
-    stateBeforePause_ = state_; // Ready ou Playing
+    stateBeforePause_ = state_.load(); // Ready ou Playing
     state_ = GamePhase::Paused;
 }
 
@@ -72,7 +95,7 @@ void Game::handlePauseInput(InputAction a) {
         case InputAction::ButtonA: pauseMenu_.move(1); break;
         case InputAction::ButtonB:
             switch (pauseMenu_.selected()) {
-                case 0: state_ = stateBeforePause_; break; // RESUME
+                case 0: state_ = stateBeforePause_.load(); break; // RESUME
                 case 1: newGame(); break;                  // RESTART
                 case 2: openMenu(); break;                 // MAIN MENU
                 default: running_ = false; break;          // QUIT
@@ -96,27 +119,37 @@ void Game::pickMaze() {
     if (n > 1 && idx == currentMaze_) // nao repete o mapa anterior
         idx = (idx + 1 + std::uniform_int_distribution<int>(0, n - 2)(rng_)) % n;
     currentMaze_ = idx;
-    maze_ = mazes_[idx]; // copia limpa: pontos intactos
+    maze_.load(mazes_[idx]); // copia limpa: pontos intactos
 }
 
 void Game::buildEntities() {
     const Maze::Cell start = maze_.playerStart();
-    player_ = std::make_unique<Player>(start.x, start.y);
+    player_ = std::make_unique<Player>(start.x, start.y, direction_);
 
     // fantasmas: o primeiro nasce na saida 'X' (ja perseguindo); os outros na casa ('1', '2', '3')
     const Maze::Cell s0 = maze_.ghostSpawn(0), s1 = maze_.ghostSpawn(1);
     const Maze::Cell s2 = maze_.ghostSpawn(2), s3 = maze_.ghostSpawn(3);
-    // quanto maior a fase, mais cedo os fantasmas saem da casa
-    auto release = [&](int base) { return std::max(1, static_cast<int>(static_cast<float>(base) * diff_.releaseScale)); };
+    // cada fantasma sai da casa quando o jogador ja comeu essa % dos pontos da fase; quanto maior a fase,
+    // menor a porcentagem (releaseScale diminui), entao saem mais cedo
+    auto release = [&](float basePct) { return basePct * diff_.releaseScale; };
     ghosts_.clear();
-    ghosts_.push_back(std::make_unique<ChaserGhost>(s0.x, s0.y, 0, true));
-    ghosts_.push_back(std::make_unique<AmbushGhost>(s1.x, s1.y, release(8), false));
-    ghosts_.push_back(std::make_unique<FlankGhost>(s2.x, s2.y, release(30), false));
-    ghosts_.push_back(std::make_unique<ShyGhost>(s3.x, s3.y, release(60), false));
+    ghosts_.push_back(std::make_unique<ChaserGhost>(s0.x, s0.y, 0.0f, true)); // nasce fora da casa
+    ghosts_.push_back(std::make_unique<AmbushGhost>(s1.x, s1.y, release(10.0f), false));
+    ghosts_.push_back(std::make_unique<FlankGhost>(s2.x, s2.y, release(30.0f), false));
+    ghosts_.push_back(std::make_unique<ShyGhost>(s3.x, s3.y, release(50.0f), false));
 
     entities_.clear();
     entities_.push_back(player_.get());
     for (auto& g : ghosts_) entities_.push_back(g.get());
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        entities_[i]->bindMaze(maze_, static_cast<int>(i)); // todas compartilham o mesmo mapa
+        entities_[i]->bindView(*views_[i]);                 // cada uma escreve so no proprio estado visual
+    }
+}
+
+float Game::periodOf(std::size_t i) const {
+    const float base = (i == 0) ? diff_.playerPeriodMs() : diff_.ghostPeriodMs();
+    return base / entities_[i]->speedFactor();
 }
 
 void Game::startLevel() {
@@ -127,27 +160,33 @@ void Game::startLevel() {
 }
 
 void Game::resetEntities() {
-    for (Entity* e : entities_) e->reset();
+    maze_.clearEntities();
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        entities_[i]->reset();
+        maze_.place(static_cast<int>(i), entities_[i]->x(), entities_[i]->y()); // posicao inicial no mapa
+    }
     frightTimer_ = 0;
     combo_ = 0;
     scatter_ = true;
     modeTimer_ = diff_.scatterTicks;
-    ghostAcc_ = 0.0f;
     state_ = GamePhase::Ready;
     timer_ = 16;
 }
 
 void Game::handleInput(InputAction a) {
+    std::lock_guard<IMutex> lk(*rules_);
+    applyPendingPause();
     if (a == InputAction::Quit) { running_ = false; return; }
     if (state_ == GamePhase::Menu) { handleMenuInput(a); return; }
     if (state_ == GamePhase::Paused) { handlePauseInput(a); return; }
 
     switch (a) {
         // inclinacao do acelerometro = direcao desejada
-        case InputAction::Up: player_->setDesiredDirection(0, -1); break;
-        case InputAction::Down: player_->setDesiredDirection(0, 1); break;
-        case InputAction::Left: player_->setDesiredDirection(-1, 0); break;
-        case InputAction::Right: player_->setDesiredDirection(1, 0); break;
+        // a inclinacao nao passa pelo Game: o jogador le a direcao direto (DesiredDirection)
+        case InputAction::Up:
+        case InputAction::Down:
+        case InputAction::Left:
+        case InputAction::Right: break;
         // botao A: pausa durante a partida (e menu principal no fim de jogo)
         case InputAction::ButtonA:
             if (state_ == GamePhase::Playing || state_ == GamePhase::Ready) openPause();
@@ -186,22 +225,29 @@ void Game::checkCollisions() {
             addScore(100 << std::min(combo_, 4)); // 200, 400, 800, 1600
             g->eat();
         } else {
-            state_ = GamePhase::Dying;
-            timer_ = kDeathTicks;
+            if (goTo(GamePhase::Playing, GamePhase::Dying)) {
+                timer_ = kDeathTicks;
+                wakeUi(); // saiu do estado "rodando": a thread de UI volta a gerenciar a tela
+            }
             return;
         }
     }
 }
 
+// Thread de UI: gerencia as telas (menu, pausa, pronto, morte, vitoria, fim de jogo). Com o jogo
+// rodando (Playing) nao faz nada: quem anda e quem aplica as regras sao as tarefas das entidades.
 void Game::update() {
-    switch (state_) {
+    std::lock_guard<IMutex> lk(*rules_);
+    applyPendingPause();
+    switch (state_.load()) {
         case GamePhase::Menu:
             ++menuTick_;
             return;
         case GamePhase::Paused:
-        case GamePhase::GameOver: return;
+        case GamePhase::GameOver:
+        case GamePhase::Playing: return;
         case GamePhase::Ready:
-            if (--timer_ <= 0) state_ = GamePhase::Playing;
+            if (--timer_ <= 0) goTo(GamePhase::Ready, GamePhase::Playing);
             return;
         case GamePhase::Dying:
             if (--timer_ <= 0) {
@@ -219,61 +265,100 @@ void Game::update() {
                 startLevel();
             }
             return;
-        case GamePhase::Playing: break;
-    }
-
-    ++tick_;
-    World world{maze_, *player_, ghosts_[0].get(), scatter_, tick_};
-
-    player_->update(world);
-    switch (player_->takeEaten()) {
-        case '.': addScore(10); break;
-        case 'o': addScore(50); powerUp(); break;
-        default: break;
-    }
-    checkCollisions();
-    if (state_ != GamePhase::Playing) return;
-
-    // alterna dispersao/perseguicao (pausado enquanto ha fantasmas assustados)
-    if (frightTimer_ > 0) {
-        if (--frightTimer_ == 0)
-            for (auto& g : ghosts_) g->clearFright();
-    } else if (--modeTimer_ <= 0) {
-        scatter_ = !scatter_;
-        world.scatter = scatter_;
-        modeTimer_ = scatter_ ? diff_.scatterTicks : diff_.chaseTicks;
-        for (auto& g : ghosts_) g->reverse();
-    }
-
-    // velocidade dos fantasmas relativa ao jogador: acumula a fracao e so anda quando completa 1 passo
-    ghostAcc_ += diff_.ghostSpeed;
-    if (ghostAcc_ >= 1.0f) {
-        ghostAcc_ -= 1.0f;
-        for (auto& g : ghosts_) g->update(world);
-    } else {
-        for (auto& g : ghosts_) g->hold();
-    }
-    checkCollisions();
-
-    if (state_ == GamePhase::Playing && maze_.dotsLeft() <= 0) {
-        state_ = GamePhase::Won;
-        timer_ = 20;
     }
 }
 
-void Game::render(GraphicsManager& gfx, float alpha) const {
+// Tarefa de uma entidade (indice 0 = jogador). O ESCALONADOR chama este ciclo a cada periodo da
+// entidade: e o tempo entre execucoes que define a velocidade (cada execucao anda 1 celula).
+std::uint32_t Game::entityCycle(std::size_t i) {
+    constexpr std::uint32_t kIdleMs = 10; // fora do jogo rodando a tarefa fica ociosa
+    if (shutdown_.load() || !running_.load()) return 0;
+
+    std::lock_guard<IMutex> lk(*rules_);
+    if (state_.load() != GamePhase::Playing || i >= entities_.size()) return kIdleMs;
+
+    Entity& e = *entities_[i];
+    const float periodMs = periodOf(i);
+    const Move m = e.plan(*shared_.read()); // decide (le o estado publicado e o mapa)
+    e.apply(m, threads_.nowUs(), periodMs); // executa: a entidade ja alterou o mapa em plan()
+    afterStep(i, m);                        // pontuacao, colisoes, temporizadores, vitoria
+    commitLocked();                         // publica o novo estado (entidades e desenho)
+    return static_cast<std::uint32_t>(std::max(1.0f, std::round(periodMs)));
+}
+
+void Game::afterStep(std::size_t i, const Move& m) {
+    if (i == 0) { // passo do jogador: pontua, avanca o tempo do jogo
+        switch (m.ate) {
+            case '.': addScore(10); break;
+            case 'o': addScore(50); powerUp(); break;
+            default: break;
+        }
+        ++tick_;
+    }
+    checkCollisions();
+    if (state_.load() != GamePhase::Playing) return;
+
+    if (i == 0) {
+        // alterna dispersao/perseguicao (pausado enquanto ha fantasmas assustados)
+        if (frightTimer_ > 0) {
+            if (--frightTimer_ == 0)
+                for (auto& g : ghosts_) g->clearFright();
+        } else if (--modeTimer_ <= 0) {
+            scatter_ = !scatter_;
+            modeTimer_ = scatter_ ? diff_.scatterTicks : diff_.chaseTicks;
+            for (auto& g : ghosts_) g->reverse();
+        }
+    }
+
+    if (maze_.dotsLeft() <= 0 && goTo(GamePhase::Playing, GamePhase::Won)) {
+        timer_ = 20;
+        wakeUi(); // vitoria: a thread de UI gerencia a tela e a troca de fase
+    }
+}
+
+bool Game::pauseIfRunning() { // contexto de ISR
+    GamePhase p = state_.load();
+    if (p != GamePhase::Playing && p != GamePhase::Ready) return false; // nao esta rodando
+    stateBeforePause_ = p;
+    pauseMenuStale_ = true;
+    if (!state_.compare_exchange_strong(p, GamePhase::Paused)) return false; // o estado mudou no meio: nao pausou
+    wakeUi(); // a thread de UI acorda para desenhar a tela de pausa
+    return true;
+}
+
+void Game::applyPendingPause() {
+    if (pauseMenuStale_.exchange(false)) pauseMenu_.reset();
+}
+
+bool Game::goTo(GamePhase from, GamePhase to) {
+    return state_.compare_exchange_strong(from, to);
+}
+
+void Game::commit() {
+    std::lock_guard<IMutex> lk(*rules_);
+    commitLocked();
+}
+
+void Game::commitLocked() {
+    applyPendingPause();
+    auto s = buildState();
+    shared_.write(s);
+    frames_.push(std::move(s));
+}
+
+std::shared_ptr<const GameState> Game::buildState() const {
+    auto snap = std::make_shared<GameState>();
+
     if (state_ == GamePhase::Menu) {
-        MenuInfo info;
-        info.items = menu_.items();
-        info.selected = menu_.selected();
-        info.controlsPage = showControls_;
-        info.highScore = high_;
-        info.width = static_cast<float>(windowWidth());
-        info.height = static_cast<float>(windowHeight());
-        gfx.beginFrame(kBlack);
-        gfx.drawMenu(info, menuTick_);
-        gfx.endFrame();
-        return;
+        snap->menu = true;
+        snap->menuInfo.items = menu_.items();
+        snap->menuInfo.selected = menu_.selected();
+        snap->menuInfo.controlsPage = showControls_;
+        snap->menuInfo.highScore = high_;
+        snap->menuInfo.width = static_cast<float>(windowWidth());
+        snap->menuInfo.height = static_cast<float>(windowHeight());
+        snap->menuTick = menuTick_;
+        return snap;
     }
 
     const float cell = static_cast<float>(CELL);
@@ -282,9 +367,8 @@ void Game::render(GraphicsManager& gfx, float alpha) const {
     const float ox = (winW - static_cast<float>(maze_.width()) * cell) / 2.0f;
     const float oy = HUD_TOP + (winH - HUD_TOP - HUD_BOTTOM - static_cast<float>(maze_.height()) * cell) / 2.0f;
 
-    FrameInfo frame;
+    FrameInfo& frame = snap->frame;
     frame.phase = state_;
-    frame.alpha = alpha;
     frame.tick = tick_;
     frame.cell = cell;
     frame.originX = ox;
@@ -292,7 +376,7 @@ void Game::render(GraphicsManager& gfx, float alpha) const {
     frame.frightTimer = frightTimer_;
     frame.deathProgress = (state_ == GamePhase::Dying) ? static_cast<float>(kDeathTicks - timer_) / kDeathTicks : 0.0f;
 
-    HudInfo hud;
+    HudInfo& hud = snap->hud;
     hud.score = score_;
     hud.high = high_;
     hud.level = level_;
@@ -304,25 +388,22 @@ void Game::render(GraphicsManager& gfx, float alpha) const {
                 : state_ == GamePhase::GameOver ? HudMessage::GameOver
                 : HudMessage::None;
 
-    std::vector<const IDrawable*> drawables(entities_.begin(), entities_.end());
+    snap->tick = tick_;
+    snap->scatter = scatter_;
+    snap->player = player_->pos();
+    snap->chaser = ghosts_[0]->pos();
 
-    const bool flash = (state_ == GamePhase::Won && (timer_ / 3) % 2 == 0);
-    const bool pellets = (state_ != GamePhase::Playing) || (tick_ / 4) % 2 == 0;
-
-    gfx.beginFrame(kBlack);
-    gfx.drawMaze(maze_, frame, flash, pellets);
-    gfx.drawEntities(drawables, frame);
-    gfx.drawHud(hud);
+    snap->flash = (state_ == GamePhase::Won && (timer_ / 3) % 2 == 0);
+    snap->pellets = (state_ != GamePhase::Playing) || (tick_ / 4) % 2 == 0;
 
     if (state_ == GamePhase::Paused) {
-        MenuInfo pause;
-        pause.items = pauseMenu_.items();
-        pause.selected = pauseMenu_.selected();
-        pause.width = static_cast<float>(windowWidth());
-        pause.height = static_cast<float>(windowHeight());
-        gfx.drawPauseMenu(pause);
+        snap->paused = true;
+        snap->pauseInfo.items = pauseMenu_.items();
+        snap->pauseInfo.selected = pauseMenu_.selected();
+        snap->pauseInfo.width = winW;
+        snap->pauseInfo.height = winH;
     }
-    gfx.endFrame();
+    return snap;
 }
 
 } // namespace pac

@@ -4,17 +4,51 @@
 
 namespace pac {
 
+// Contexto de "hardware": roda quando o SDL posta o evento, nao no poll().
+int SDL2InputAdapter::onEvent(void* self, SDL_Event* e) {
+    auto* a = static_cast<SDL2InputAdapter*>(self);
+    if (e->type == SDL_KEYDOWN && !e->key.repeat && a->callback_) {
+        if (e->key.keysym.sym == SDLK_z) a->callback_(Button::A);
+        else if (e->key.keysym.sym == SDLK_x) a->callback_(Button::B);
+    }
+    return 0;
+}
+
+void SDL2InputAdapter::setButtonCallback(ButtonCallback cb) {
+    if (watching_) {
+        SDL_DelEventWatch(&SDL2InputAdapter::onEvent, this);
+        watching_ = false;
+    }
+    interrupt_ = false;
+    callback_ = std::move(cb);
+    if (callback_) {
+        SDL_AddEventWatch(&SDL2InputAdapter::onEvent, this);
+        watching_ = true;
+        interrupt_ = true;
+    }
+}
+
+void SDL2InputAdapter::shutdown() {
+    if (watching_) {
+        SDL_DelEventWatch(&SDL2InputAdapter::onEvent, this);
+        watching_ = false;
+    }
+    interrupt_ = false;
+}
+
 InputSnapshot SDL2InputAdapter::poll() {
     InputSnapshot in;
 
+    // Roda na thread de entrada: quem bombeia os eventos e a thread grafica (dona da janela);
+    // aqui so retiramos da fila (PeepEvents nao bombeia).
     SDL_Event e;
-    while (SDL_PollEvent(&e)) {
+    while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
         if (e.type == SDL_QUIT) {
             in.quit = true;
         } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             switch (e.key.keysym.sym) {
-                case SDLK_z: in.buttonA = true; break;
-                case SDLK_x: in.buttonB = true; break;
+                case SDLK_z: in.buttonA = !interrupt_; break; // com interrupcao, o botao ja foi tratado no callback
+                case SDLK_x: in.buttonB = !interrupt_; break;
                 case SDLK_ESCAPE: in.quit = true; break;
                 default: break;
             }

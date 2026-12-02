@@ -16,6 +16,7 @@ public:
     bool initialize(const std::string& title, int width, int height) override;
     void shutdown() override;
 
+    void pumpEvents() override;
     void clear(Color color) override;
     void present() override;
 

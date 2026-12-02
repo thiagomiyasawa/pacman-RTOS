@@ -1,6 +1,11 @@
 #include "graphics/GraphicsManager.hpp"
 
 #include <algorithm>
+#include <chrono>
+
+#include "game/GameState.hpp"
+
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -56,6 +61,38 @@ bool GraphicsManager::loadSprites() { return pac::loadSprites(*port_, sprites_);
 void GraphicsManager::shutdown() {
     if (port_) port_->shutdown();
 }
+
+void GraphicsManager::render() {
+    constexpr Color kBlack{0, 0, 0, 255};
+    if (!frames_) return;
+    for (auto& q : frames_->popAll()) current_ = std::move(q); // consome a fila; vale o mais novo
+    if (!current_) return;
+    const std::shared_ptr<const GameState> s = current_;
+
+    if (s->menu) {
+        beginFrame(kBlack);
+        drawMenu(s->menuInfo, s->menuTick);
+        endFrame();
+        return;
+    }
+
+    // interpolacao de cada entidade: tempo decorrido desde o ultimo movimento dela / periodo dela
+    FrameInfo frame = s->frame;
+    const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch()).count();
+    frame.nowUs = nowUs;
+
+    beginFrame(kBlack);
+    if (map_) { // coleta o estado atual do mapa por conta propria
+        if (const auto map = map_->snapshot()) drawMaze(*map, frame, s->flash, s->pellets);
+    }
+    drawEntities(entities_, frame); // cada entidade e lida do proprio local compartilhado
+    drawHud(s->hud);
+    if (s->paused) drawPauseMenu(s->pauseInfo);
+    endFrame();
+}
+
+void GraphicsManager::pumpEvents() { port_->pumpEvents(); }
 
 void GraphicsManager::beginFrame(Color background) { port_->clear(background); }
 
@@ -116,7 +153,10 @@ int dirIndexOf(int dx, int dy) {
 
 // Centro do sprite em pixels, interpolando entre a celula anterior e a atual.
 void cellCenter(const DrawInfo& d, const FrameInfo& f, float& cx, float& cy) {
-    const float a = (f.phase == GamePhase::Playing) ? std::clamp(f.alpha, 0.0f, 1.0f) : 1.0f;
+    // progresso do movimento: (passos desde que comecou + fracao do passo atual) / duracao
+    const float a = (f.phase == GamePhase::Playing)
+                        ? std::clamp(static_cast<float>(f.nowUs - d.moveStartUs) / d.periodUs, 0.0f, 1.0f)
+                        : 1.0f;
     const int ddx = d.x - d.prevX, ddy = d.y - d.prevY;
     float fx = static_cast<float>(d.x), fy = static_cast<float>(d.y);
     if (std::abs(ddx) <= 1 && std::abs(ddy) <= 1) { // salto > 1 celula = tunel: nao interpola

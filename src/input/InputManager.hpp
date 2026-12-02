@@ -24,6 +24,9 @@ public:
 
     std::vector<InputAction> poll();
 
+    // Interrupcao dos botoes (ver IInputAdapter): o callback roda no instante da pressao.
+    void onButton(ButtonCallback cb);
+
 private:
     std::unique_ptr<IInputAdapter> port_;
     float deadzone_;

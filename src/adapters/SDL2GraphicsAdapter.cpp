@@ -33,6 +33,8 @@ bool SDL2GraphicsAdapter::initialize(const std::string& title, int width, int he
     return true;
 }
 
+void SDL2GraphicsAdapter::pumpEvents() { SDL_PumpEvents(); }
+
 void SDL2GraphicsAdapter::shutdown() {
     for (SDL_Texture* t : textures_)
         if (t) SDL_DestroyTexture(t);

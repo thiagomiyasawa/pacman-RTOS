@@ -41,11 +41,15 @@ add_executable(chomper
     src/graphics/GraphicsManager.cpp
     src/adapters/SDL2GraphicsAdapter.cpp
     src/adapters/SDL2InputAdapter.cpp
+    src/adapters/SimThreadAdapter.cpp
+    src/adapters/SimInterruptAdapter.cpp
     src/input/InputManager.cpp
     src/assets/SpriteData.cpp
     ${GEN_DIR}/sprites_data.cpp)
 
+find_package(Threads REQUIRED)
 target_include_directories(chomper PRIVATE src)
+target_link_libraries(chomper PRIVATE Threads::Threads)
 
 # copia os mapas para ao lado do executavel (a cada build, para pegar mapas novos)
 add_custom_target(copy_maps ALL

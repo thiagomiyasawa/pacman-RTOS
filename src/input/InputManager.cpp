@@ -13,6 +13,10 @@ void InputManager::shutdown() {
     if (port_) port_->shutdown();
 }
 
+void InputManager::onButton(ButtonCallback cb) {
+    if (port_) port_->setButtonCallback(std::move(cb));
+}
+
 std::vector<InputAction> InputManager::poll() {
     std::vector<InputAction> actions;
     const InputSnapshot s = port_->poll();

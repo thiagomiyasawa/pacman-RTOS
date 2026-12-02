@@ -1,26 +1,21 @@
 #pragma once
+#include "game/DesiredDirection.hpp"
 #include "game/Entity.hpp"
 
 namespace pac {
 
 class Player final : public Entity {
 public:
-    Player(int startX, int startY);
+    // `input`: de onde o jogador le a direcao pedida (nullptr = segue em frente).
+    Player(int startX, int startY, const DesiredDirection* input);
 
-    void reset() override;
-    void update(World& world) override;
-
-    void setDesiredDirection(int dx, int dy) { wantDx_ = dx; wantDy_ = dy; }
-
-    // O que foi comido no ultimo passo ('.', 'o' ou 0). Le e zera.
-    char takeEaten() { const char c = eaten_; eaten_ = 0; return c; }
+    Move plan(const World& world) override;
 
 protected:
     void describe(DrawInfo& info) const override { info.kind = SpriteKind::Player; }
 
 private:
-    int wantDx_{-1}, wantDy_{0};
-    char eaten_{0};
+    const DesiredDirection* input_;
 };
 
 } // namespace pac

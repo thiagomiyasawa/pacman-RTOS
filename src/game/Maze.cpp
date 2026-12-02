@@ -108,12 +108,22 @@ bool Maze::loadFromText(const std::string& text, std::string& error) {
     return true;
 }
 
+bool Maze::moveEntity(int id, int fx, int fy, int tx, int ty, bool door, bool avoidGhosts) {
+    if (!passable(tx, ty, door)) return false;
+    if (avoidGhosts && ghostAt(tx, ty, id)) return false; // dois fantasmas nao ocupam a mesma celula
+    occ_[idx(fx, fy)] &= static_cast<unsigned char>(~(1u << id));
+    occ_[idx(tx, ty)] |= static_cast<unsigned char>(1u << id);
+    return true;
+}
+
 void Maze::reset() {
+    clearEntities();
     grid_ = layout_;
     dots_ = 0;
     for (const std::string& row : grid_)
         for (char c : row)
             if (c == '.' || c == 'o') ++dots_;
+    totalDots_ = dots_;
 }
 
 bool Maze::passable(int x, int y, bool door) const {
@@ -152,6 +162,8 @@ int Maze::bfsDir(int sx, int sy, int tx, int ty) const {
 }
 
 char Maze::consume(int x, int y) {
+    if (w_ == 0 || y < 0 || y >= h_) return 0;
+    x = (x % w_ + w_) % w_;
     char& c = grid_[y][x];
     if (c != '.' && c != 'o') return 0;
     const char eaten = c;
