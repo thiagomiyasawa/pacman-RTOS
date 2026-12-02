@@ -7,12 +7,17 @@
 
 namespace pac {
 
+/**
+ * Carrega jogador, animacao de morte, fantasmas (4 cores x 4 direcoes x 2 quadros), assustados e olhos.
+ * Sprites ausentes geram mensagem em stderr e fazem o retorno ser false.
+ */
 bool loadSprites(IGraphicsAdapter& port, Sprites& s) {
     static const char* const kDir[4] = {"up", "left", "down", "right"};
     static const char* const kGhost[4] = {"blinky", "pinky", "inky", "clyde"};
 
     bool ok = true;
     // nomes sem extensao, ex.: "player_images/1" (tabela gerada no build)
+    // Busca o sprite pelo nome e cria a textura; devolve o id, ou -1 (e marca ok=false) se faltar.
     auto load = [&](const std::string& name) {
         const SpriteData* d = findSprite(name.c_str());
         const TextureId id = d ? port.createTexture(d->w, d->h, d->rgba) : -1;

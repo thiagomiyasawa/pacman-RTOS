@@ -30,8 +30,20 @@ add_custom_command(
     DEPENDS sprite_packer ${SPRITE_PNGS}
     COMMENT "Convertendo sprites PNG em dados embutidos")
 
+# --- ferramenta de build: converte maps/*.txt em arrays embutidos ---
+add_executable(map_packer tools/map_packer.cpp)
+
+set(MAPS_CPP ${GEN_DIR}/maps_data.cpp)
+file(GLOB MAP_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/maps/*.txt)
+add_custom_command(
+    OUTPUT ${MAPS_CPP}
+    COMMAND map_packer ${CMAKE_SOURCE_DIR}/maps ${MAPS_CPP}
+    DEPENDS map_packer ${MAP_FILES}
+    COMMENT "Convertendo mapas TXT em dados embutidos")
+
 add_executable(chomper
     src/main.cpp
+    src/adapters/FileMapAdapter.cpp
     src/game/Game.cpp
     src/game/Maze.cpp
     src/game/Entity.cpp
@@ -44,18 +56,16 @@ add_executable(chomper
     src/adapters/SimThreadAdapter.cpp
     src/adapters/SimInterruptAdapter.cpp
     src/input/InputManager.cpp
+    src/threading/GameThread.cpp
+    src/threading/GraphicsThread.cpp
+    src/threading/InputThread.cpp
     src/assets/SpriteData.cpp
-    ${GEN_DIR}/sprites_data.cpp)
+    ${GEN_DIR}/sprites_data.cpp
+    ${MAPS_CPP})
 
 find_package(Threads REQUIRED)
 target_include_directories(chomper PRIVATE src)
 target_link_libraries(chomper PRIVATE Threads::Threads)
-
-# copia os mapas para ao lado do executavel (a cada build, para pegar mapas novos)
-add_custom_target(copy_maps ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/maps ${CMAKE_BINARY_DIR}/maps)
-add_dependencies(chomper copy_maps)
 
 if(TARGET SDL2::SDL2-static)
     target_link_libraries(chomper PRIVATE SDL2::SDL2-static)

@@ -7,12 +7,14 @@ namespace pac {
 
 namespace {
 
-constexpr int kDeathTicks = 24;
+constexpr int kDeathTicks = 24; // duracao da animacao de morte (em passos de UI)
 
 } // namespace
 
-Game::Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads)
-    : threads_(threads), mazes_(std::move(mazes)), direction_(direction) {
+// Inicia um jogo novo, abre o menu e cria as 5 tarefas periodicas (lambda: chama entityCycle(i)).
+Game::Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads,
+           IRandomAdapter& random)
+    : threads_(threads), random_(random), mazes_(std::move(mazes)), direction_(direction) {
     newGame();
     openMenu();
 
@@ -23,18 +25,21 @@ Game::Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAd
             ThreadSpec{kNames[i], i == 0 ? prio::Player : prio::Ghost}, [this, i] { return entityCycle(i); }));
 }
 
+// Um estado compartilhado por entidade (kEntities).
 std::vector<std::unique_ptr<SharedEntityState>> Game::makeViews(IThreadAdapter& threads) {
     std::vector<std::unique_ptr<SharedEntityState>> v;
     for (std::size_t i = 0; i < kEntities; ++i) v.push_back(std::make_unique<SharedEntityState>(threads));
     return v;
 }
 
+// Ponteiros somente leitura para os estados visuais das entidades.
 std::vector<const IDrawable*> Game::entityViews() const {
     std::vector<const IDrawable*> v;
     for (const auto& s : views_) v.push_back(s.get());
     return v;
 }
 
+// Sinaliza o shutdown e destroi (junta) as tarefas antes dos demais membros.
 Game::~Game() {
     shutdown_ = true;
     entityThreads_.clear(); // junta as tarefas das entidades antes de destruir o resto
@@ -47,22 +52,26 @@ int Game::windowWidth() const {
     return w;
 }
 
+// Altura = maior mapa + HUDs (minimo MIN_WINDOW_H).
 int Game::windowHeight() const {
     int h = MIN_WINDOW_H;
     for (const Maze& m : mazes_) h = std::max(h, m.height() * CELL + HUD_TOP + HUD_BOTTOM);
     return h;
 }
 
+// Duracao do passo logico da dificuldade atual.
 std::uint32_t Game::tickMs() const {
     return static_cast<std::uint32_t>(diff_.tickMs);
 }
 
+// Reinicia o menu principal e muda o estado para Menu.
 void Game::openMenu() {
     menu_.reset();
     showControls_ = false;
     state_ = GamePhase::Menu;
 }
 
+// Reinicia o menu de pausa, guarda Ready/Playing e muda para Paused.
 void Game::openPause() {
     pauseMenu_.reset();
     stateBeforePause_ = state_.load(); // Ready ou Playing
@@ -90,6 +99,7 @@ void Game::handleMenuInput(InputAction a) {
     }
 }
 
+// Pausa: A avanca a selecao; B executa RESUME, RESTART, MAIN MENU ou QUIT.
 void Game::handlePauseInput(InputAction a) {
     switch (a) {
         case InputAction::ButtonA: pauseMenu_.move(1); break;
@@ -106,6 +116,7 @@ void Game::handlePauseInput(InputAction a) {
     }
 }
 
+// Reseta pontuacao/vidas/fase e inicia a primeira fase (o recorde e mantido).
 void Game::newGame() {
     score_ = 0;
     lives_ = 2;
@@ -113,15 +124,18 @@ void Game::newGame() {
     startLevel();
 }
 
+// Sorteia um mapa da biblioteca (diferente do anterior, se houver mais de um) e o instala.
 void Game::pickMaze() {
     const int n = static_cast<int>(mazes_.size());
-    int idx = std::uniform_int_distribution<int>(0, n - 1)(rng_);
+    int idx = rng_->range(0, n - 1);
     if (n > 1 && idx == currentMaze_) // nao repete o mapa anterior
-        idx = (idx + 1 + std::uniform_int_distribution<int>(0, n - 2)(rng_)) % n;
+        idx = (idx + 1 + rng_->range(0, n - 2)) % n;
     currentMaze_ = idx;
     maze_.load(mazes_[idx]); // copia limpa: pontos intactos
 }
 
+// Recria jogador e fantasmas nas posicoes do mapa atual e liga cada um ao mapa e ao seu estado visual.
+// Lambda release: converte a % base de liberacao pela releaseScale da dificuldade.
 void Game::buildEntities() {
     const Maze::Cell start = maze_.playerStart();
     player_ = std::make_unique<Player>(start.x, start.y, direction_);
@@ -133,10 +147,10 @@ void Game::buildEntities() {
     // menor a porcentagem (releaseScale diminui), entao saem mais cedo
     auto release = [&](float basePct) { return basePct * diff_.releaseScale; };
     ghosts_.clear();
-    ghosts_.push_back(std::make_unique<ChaserGhost>(s0.x, s0.y, 0.0f, true)); // nasce fora da casa
-    ghosts_.push_back(std::make_unique<AmbushGhost>(s1.x, s1.y, release(10.0f), false));
-    ghosts_.push_back(std::make_unique<FlankGhost>(s2.x, s2.y, release(30.0f), false));
-    ghosts_.push_back(std::make_unique<ShyGhost>(s3.x, s3.y, release(50.0f), false));
+    ghosts_.push_back(std::make_unique<ChaserGhost>(s0.x, s0.y, 0.0f, true, random_)); // nasce fora da casa
+    ghosts_.push_back(std::make_unique<AmbushGhost>(s1.x, s1.y, release(10.0f), false, random_));
+    ghosts_.push_back(std::make_unique<FlankGhost>(s2.x, s2.y, release(30.0f), false, random_));
+    ghosts_.push_back(std::make_unique<ShyGhost>(s3.x, s3.y, release(50.0f), false, random_));
 
     entities_.clear();
     entities_.push_back(player_.get());
@@ -147,11 +161,13 @@ void Game::buildEntities() {
     }
 }
 
+// Periodo base (jogador ou fantasma) dividido pelo fator de velocidade da entidade.
 float Game::periodOf(std::size_t i) const {
     const float base = (i == 0) ? diff_.playerPeriodMs() : diff_.ghostPeriodMs();
     return base / entities_[i]->speedFactor();
 }
 
+// Aplica a dificuldade da fase, sorteia o mapa e recria/reposiciona as entidades.
 void Game::startLevel() {
     diff_ = Difficulty::forLevel(level_); // dificuldade da fase
     pickMaze();
@@ -159,6 +175,7 @@ void Game::startLevel() {
     resetEntities();
 }
 
+// Reposiciona todas as entidades no mapa, zera medo/combo, volta ao modo dispersao e entra em Ready.
 void Game::resetEntities() {
     maze_.clearEntities();
     for (std::size_t i = 0; i < entities_.size(); ++i) {
@@ -173,6 +190,8 @@ void Game::resetEntities() {
     timer_ = 16;
 }
 
+// Entrada da thread de UI: menus tem tratamento proprio; em jogo, A pausa (ou volta ao menu no
+// fim de jogo) e B reinicia no fim de jogo. A inclinacao e lida direto pelo jogador.
 void Game::handleInput(InputAction a) {
     std::lock_guard<IMutex> lk(*rules_);
     applyPendingPause();
@@ -200,17 +219,21 @@ void Game::handleInput(InputAction a) {
     }
 }
 
+// Soma pontos e atualiza o recorde.
 void Game::addScore(int pts) {
     score_ += pts;
     high_ = std::max(high_, score_);
 }
 
+// Inicia o tempo de medo e assusta todos os fantasmas.
 void Game::powerUp() {
     frightTimer_ = diff_.frightTicks;
     combo_ = 0;
     for (auto& g : ghosts_) g->frighten();
 }
 
+// Colisao = mesma celula ou troca de posicao no mesmo passo. Fantasma assustado e comido (200, 400, 800,
+// 1600 em combo); caso contrario o jogador morre (Playing -> Dying).
 void Game::checkCollisions() {
     const Entity& p = *player_;
     for (auto& g : ghosts_) {
@@ -286,6 +309,8 @@ std::uint32_t Game::entityCycle(std::size_t i) {
     return static_cast<std::uint32_t>(std::max(1.0f, std::round(periodMs)));
 }
 
+// Apos o passo do jogador: pontua, conta o tempo, alterna dispersao/perseguicao e trata o fim do medo.
+// Apos qualquer entidade: colisoes e vitoria (sem pontos restantes).
 void Game::afterStep(std::size_t i, const Move& m) {
     if (i == 0) { // passo do jogador: pontua, avanca o tempo do jogo
         switch (m.ate) {
@@ -316,6 +341,7 @@ void Game::afterStep(std::size_t i, const Move& m) {
     }
 }
 
+// ISR dos botoes: pausa de forma atomica se Playing/Ready; retorna true se pausou.
 bool Game::pauseIfRunning() { // contexto de ISR
     GamePhase p = state_.load();
     if (p != GamePhase::Playing && p != GamePhase::Ready) return false; // nao esta rodando
@@ -326,19 +352,23 @@ bool Game::pauseIfRunning() { // contexto de ISR
     return true;
 }
 
+// Se a ISR pausou, zera o menu de pausa (feito na thread do jogo, nao na ISR).
 void Game::applyPendingPause() {
     if (pauseMenuStale_.exchange(false)) pauseMenu_.reset();
 }
 
+// Transicao atomica (compare-exchange): so ocorre se o estado ainda for `from`.
 bool Game::goTo(GamePhase from, GamePhase to) {
     return state_.compare_exchange_strong(from, to);
 }
 
+// Versao publica de commitLocked: trava rules_ e publica o estado.
 void Game::commit() {
     std::lock_guard<IMutex> lk(*rules_);
     commitLocked();
 }
 
+// Constroi o estado atual, grava no recurso compartilhado e posta na fila de quadros.
 void Game::commitLocked() {
     applyPendingPause();
     auto s = buildState();
@@ -346,6 +376,8 @@ void Game::commitLocked() {
     frames_.push(std::move(s));
 }
 
+// Monta a instantanea: no menu, so os dados do menu; na partida, quadro, HUD, posicoes, efeitos
+// (flash/pastilhas piscando) e menu de pausa. O labirinto e centralizado entre os HUDs.
 std::shared_ptr<const GameState> Game::buildState() const {
     auto snap = std::make_shared<GameState>();
 

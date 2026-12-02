@@ -2,9 +2,11 @@
 
 namespace pac {
 
+/** Cria o jogador na posicao inicial (direcao inicial: esquerda) com a fonte de direcao dada. */
 Player::Player(int startX, int startY, const DesiredDirection* input)
     : Entity(startX, startY, -1, 0), input_(input) {}
 
+/** Le a direcao desejada, vira se livre, tenta andar no mapa e consome o item da celula de destino. */
 Move Player::plan(const World&) {
     Move m;
     int ndx = dx_, ndy = dy_;

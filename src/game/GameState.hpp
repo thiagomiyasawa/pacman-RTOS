@@ -16,12 +16,17 @@
 
 namespace pac {
 
-// Posicao/direcao de uma entidade.
+/**
+ * Posicao (x, y) em celulas e direcao (dx, dy) de uma entidade.
+ */
 struct Pos {
     int x{0}, y{0};
     int dx{0}, dy{0};
 };
 
+/**
+ * Instantanea completa do estado do jogo (menu, partida, HUD, pausa), publicada de forma imutavel.
+ */
 struct GameState {
     // menu principal
     bool menu{false};
@@ -44,13 +49,21 @@ struct GameState {
 
 class Game;
 
+/**
+ * Ultimo estado publicado do jogo; leitura por qualquer thread, escrita so pelo Game.
+ */
 class SharedGameState {
 public:
+    /** Construtor. Parametro threads: adapter usado para criar o mutex interno. */
     explicit SharedGameState(IThreadAdapter& threads) : mutex_(threads.createMutex()) {}
 
     using Ptr = std::shared_ptr<const GameState>;
 
-    // Qualquer thread pode ler.
+    /**
+     * Le o estado atual (qualquer thread, protegido por mutex).
+     *
+     * Retorno: ponteiro para estado imutavel (copia consistente).
+     */
     Ptr read() const {
         std::lock_guard<IMutex> lk(*mutex_);
         return state_;
@@ -58,6 +71,7 @@ public:
 
 private:
     friend class Game; // unico escritor
+    /** Substitui o estado publicado (so o Game). Parametro s: novo estado. */
     void write(Ptr s) {
         std::lock_guard<IMutex> lk(*mutex_);
         state_ = std::move(s);
@@ -71,11 +85,16 @@ private:
 // Limitada: se a thread grafica atrasar, o estado mais antigo e descartado.
 class StateQueue {
 public:
+    /** Construtor. Parametro threads: adapter usado para criar o mutex interno. */
     explicit StateQueue(IThreadAdapter& threads) : mutex_(threads.createMutex()) {}
 
     using Item = std::shared_ptr<const GameState>;
 
-    // Retira todos os estados pendentes, do mais antigo ao mais novo.
+    /**
+     * Retira todos os estados pendentes.
+     *
+     * Retorno: estados do mais antigo ao mais novo (a fila fica vazia).
+     */
     std::vector<Item> popAll() {
         std::lock_guard<IMutex> lk(*mutex_);
         std::vector<Item> out(items_.begin(), items_.end());
@@ -85,6 +104,7 @@ public:
 
 private:
     friend class Game; // unico escritor
+    /** Enfileira um estado (so o Game); descarta o mais antigo se a fila estiver cheia. Parametro s: estado a postar. */
     void push(Item s) {
         std::lock_guard<IMutex> lk(*mutex_);
         if (items_.size() >= kCapacity) items_.pop_front();

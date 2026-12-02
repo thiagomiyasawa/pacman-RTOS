@@ -14,11 +14,21 @@ namespace pac {
 
 class Entity;
 
+/** Estado visual (DrawInfo) de uma entidade, protegido por mutex; escrito so pela Entity e lido por qualquer thread. */
 class SharedEntityState final : public IDrawable {
 public:
+    /**
+     * Construtor: cria o mutex que protege o estado.
+     *
+     * Parametro threads: adapter de threads usado para criar o mutex.
+     */
     explicit SharedEntityState(IThreadAdapter& threads) : mutex_(threads.createMutex()) {}
 
-    // Qualquer thread pode ler.
+    /**
+     * Qualquer thread pode ler.
+     *
+     * Retorno: copia do estado visual, tirada sob o mutex (nunca vem pela metade).
+     */
     DrawInfo drawInfo() const override {
         std::lock_guard<IMutex> lk(*mutex_);
         return info_;
@@ -26,6 +36,11 @@ public:
 
 private:
     friend class Entity; // unico escritor
+    /**
+     * Substitui o estado visual sob o mutex (so Entity chama).
+     *
+     * Parametro d: novo estado visual.
+     */
     void write(const DrawInfo& d) {
         std::lock_guard<IMutex> lk(*mutex_);
         info_ = d;

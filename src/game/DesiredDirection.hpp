@@ -5,9 +5,25 @@
 
 namespace pac {
 
+/**
+ * Direcao desejada, compartilhada entre a thread de entrada (escreve) e a do jogador (le).
+ * Guardada de forma atomica em um unico inteiro, sem mutex.
+ */
 class DesiredDirection {
 public:
+    /**
+     * Grava a direcao desejada.
+     *
+     * Parametro dx: componente horizontal (-1, 0 ou 1).
+     * Parametro dy: componente vertical (-1, 0 ou 1).
+     */
     void set(int dx, int dy) { packed_.store((dx + 1) * 3 + (dy + 1)); }
+    /**
+     * Le a direcao desejada atual.
+     *
+     * Parametro dx: recebe a componente horizontal.
+     * Parametro dy: recebe a componente vertical.
+     */
     void get(int& dx, int& dy) const {
         const int p = packed_.load();
         dx = p / 3 - 1;

@@ -8,8 +8,10 @@
 
 namespace pac {
 
+// Fases da partida (usadas pela cena para decidir o que desenhar).
 enum class GamePhase { Menu, Ready, Playing, Dying, Won, Paused, GameOver };
 
+// Tipo de sprite de uma entidade.
 enum class SpriteKind { Player, Ghost, GhostScared, GhostEyes };
 
 // Estado visual de uma entidade (coordenadas em celulas da grade).
@@ -29,6 +31,9 @@ struct DrawInfo {
 class IDrawable {
 public:
     virtual ~IDrawable() = default;
+    /**
+     * Retorno: estado visual atual da entidade.
+     */
     virtual DrawInfo drawInfo() const = 0;
 };
 
@@ -36,8 +41,18 @@ public:
 class ITileSource {
 public:
     virtual ~ITileSource() = default;
+    /**
+     * Retorno: largura do labirinto em celulas.
+     */
     virtual int tileWidth() const = 0;
+    /**
+     * Retorno: altura do labirinto em celulas.
+     */
     virtual int tileHeight() const = 0;
+    /**
+     * Parametro x, y: celula.
+     * Retorno: caractere do tile ('#' parede, '.' ponto, 'o' pastilha, '-' porta, ' ' vazio).
+     */
     virtual char tile(int x, int y) const = 0; // '#', '.', 'o', '-', ' '
 };
 
@@ -46,6 +61,9 @@ public:
 class IMapProvider {
 public:
     virtual ~IMapProvider() = default;
+    /**
+     * Retorno: copia consistente do estado atual do mapa.
+     */
     virtual std::shared_ptr<const ITileSource> snapshot() const = 0;
 };
 
@@ -61,8 +79,10 @@ struct FrameInfo {
     float deathProgress{0.0f}; // 0..1 durante a animacao de morte
 };
 
+// Mensagem central exibida pelo HUD.
 enum class HudMessage { None, Ready, GameOver };
 
+// Dados do HUD (placar, nivel, vidas e mensagem).
 struct HudInfo {
     int score{0}, high{0}, level{1}, lives{0};
     float width{0};            // largura da janela

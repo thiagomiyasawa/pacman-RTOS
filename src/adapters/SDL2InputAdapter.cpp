@@ -4,6 +4,12 @@
 
 namespace pac {
 
+/**
+ * Trata um evento de tecla no contexto de "hardware": para Z/X sem repeticao, chama o callback
+ * com Button::A/B.
+ * Parametro self: SDL2InputAdapter registrado. Parametro e: evento SDL.
+ * Retorno: 0 (evento mantido na fila).
+ */
 // Contexto de "hardware": roda quando o SDL posta o evento, nao no poll().
 int SDL2InputAdapter::onEvent(void* self, SDL_Event* e) {
     auto* a = static_cast<SDL2InputAdapter*>(self);
@@ -14,6 +20,11 @@ int SDL2InputAdapter::onEvent(void* self, SDL_Event* e) {
     return 0;
 }
 
+/**
+ * Troca o callback dos botoes: remove o watch anterior (se houver) e, se cb nao for vazio, registra
+ * o novo e passa para o modo por interrupcao.
+ * Parametro cb: nova rotina; vazia volta ao modo por varredura.
+ */
 void SDL2InputAdapter::setButtonCallback(ButtonCallback cb) {
     if (watching_) {
         SDL_DelEventWatch(&SDL2InputAdapter::onEvent, this);
@@ -28,6 +39,7 @@ void SDL2InputAdapter::setButtonCallback(ButtonCallback cb) {
     }
 }
 
+/** Remove o watch de eventos e desliga o modo por interrupcao. */
 void SDL2InputAdapter::shutdown() {
     if (watching_) {
         SDL_DelEventWatch(&SDL2InputAdapter::onEvent, this);
@@ -36,6 +48,10 @@ void SDL2InputAdapter::shutdown() {
     interrupt_ = false;
 }
 
+/**
+ * Le a fila de eventos (quit, botoes por varredura) e o teclado (inclinacao maxima -1/+1 por eixo).
+ * Retorno: InputSnapshot atual.
+ */
 InputSnapshot SDL2InputAdapter::poll() {
     InputSnapshot in;
 

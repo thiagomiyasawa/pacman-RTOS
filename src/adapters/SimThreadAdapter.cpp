@@ -13,17 +13,22 @@ namespace pac {
 
 namespace {
 
+/** Mutex simulado: encapsula std::mutex. */
 class SimMutex final : public IMutex {
 public:
+    /** Trava o mutex (bloqueia ate obter). */
     void lock() override { m_.lock(); }
+    /** Libera o mutex. */
     void unlock() override { m_.unlock(); }
 
 private:
     std::mutex m_;
 };
 
+/** Semaforo contador simulado com mutex + variavel de condicao. */
 class SimSemaphore final : public ISemaphore {
 public:
+    /** Incrementa o contador e notifica um esperador. */
     void give() override {
         {
             std::lock_guard<std::mutex> lk(m_);
@@ -31,7 +36,9 @@ public:
         }
         cv_.notify_one();
     }
+    /** Igual a give() (no PC nao ha restricao de ISR). */
     void giveFromIsr() override { give(); }
+    /** Espera o contador ficar positivo e o decrementa. */
     void take() override {
         std::unique_lock<std::mutex> lk(m_);
         cv_.wait(lk, [this] { return count_ > 0; });
@@ -44,20 +51,25 @@ private:
     unsigned count_{0};
 };
 
+/** Thread simples: roda `body` numa std::thread; join no destrutor. */
 // Thread simples: nao passa pelo Kernel.
 class SimThread final : public IThread {
 public:
+    /** Parametro body: funcao executada na nova thread. */
     explicit SimThread(std::function<void()> body) : thread_(std::move(body)) {}
     ~SimThread() override { join(); }
+    /** Espera a thread terminar, se ainda for juntavel. */
     void join() override {
         if (thread_.joinable()) thread_.join();
     }
+    /** Sem efeito: threads simples nao dormem periodicamente. */
     void wake() override {}
 
 private:
     std::thread thread_;
 };
 
+/** Prazo "nunca": usado por tarefas dormindo ate wake(). */
 constexpr std::int64_t kNever = std::numeric_limits<std::int64_t>::max();
 
 } // namespace
@@ -65,8 +77,16 @@ constexpr std::int64_t kNever = std::numeric_limits<std::int64_t>::max();
 // ---------------------------------------------------------------------------------------------
 // Kernel: a thread que simula o gerenciador de threads (escalonador) do RTOS.
 // ---------------------------------------------------------------------------------------------
+/**
+ * Escalonador simulado: uma thread que, a cada instante, executa um ciclo da tarefa pronta de maior
+ * prioridade (empate: a que rodou ha mais tempo).
+ */
 class SimThreadAdapter::Kernel {
 public:
+    /**
+     * Estado de uma tarefa periodica: especificacao, funcao de ciclo, prazo, flags de sono/termino e os
+     * semaforos go/done que sincronizam Kernel e thread da tarefa.
+     */
     struct Task {
         ThreadSpec spec;
         std::function<std::uint32_t()> cycle;
@@ -82,8 +102,13 @@ public:
         SimSemaphore done;           // tarefa -> Kernel: "terminei o ciclo"
     };
 
+    /**
+     * Construtor: inicia a thread do Kernel.
+     * Parametro owner: adapter dono (usado para nowUs()).
+     */
     explicit Kernel(SimThreadAdapter& owner) : owner_(owner), thread_([this] { run(); }) {}
 
+    /** Destrutor: para o laco de escalonamento e manda sair as tarefas ainda ativas. */
     ~Kernel() {
         stop_ = true;
         thread_.join();
@@ -96,6 +121,11 @@ public:
             }
     }
 
+    /**
+     * Registra uma nova tarefa (pronta para rodar ja).
+     * Parametro spec: nome/prioridade. Parametro cycle: funcao de ciclo.
+     * Retorno: tarefa criada.
+     */
     std::shared_ptr<Task> add(const ThreadSpec& spec, std::function<std::uint32_t()> cycle) {
         auto t = std::make_shared<Task>();
         t->spec = spec;
@@ -106,6 +136,10 @@ public:
         return t;
     }
 
+    /**
+     * Pede para acordar a tarefa: se dorme para sempre, torna o prazo agora; senao marca wakeRequested.
+     * Parametro t: tarefa a acordar.
+     */
     void wake(Task& t) {
         std::lock_guard<std::mutex> lk(m_);
         if (t.finished) return;
@@ -114,6 +148,10 @@ public:
     }
 
 private:
+    /**
+     * Laco principal do Kernel. Apos cada ciclo trata o retorno: 0 = termina; kSleepUntilWoken = dorme
+     * (ou roda ja se houve wake); demais = prazo absoluto + periodo, sem recuperar atraso maior que 500 ms.
+     */
     // Corpo do Kernel: escolhe a tarefa pronta de maior prioridade, roda um ciclo, repete.
     void run() {
         while (!stop_.load()) {
@@ -170,9 +208,11 @@ private:
 namespace {
 
 // Tarefa periodica: a thread so roda um ciclo quando o Kernel manda.
+/** Handle de tarefa periodica: a thread so executa um ciclo quando o Kernel libera o semaforo go. */
 class SimPeriodicThread final : public IThread {
 public:
     using Kernel = SimThreadAdapter::Kernel;
+    /** Parametro kernel: escalonador. Parametro task: estado da tarefa (compartilhado com o Kernel). */
     SimPeriodicThread(Kernel& kernel, std::shared_ptr<Kernel::Task> task)
         : kernel_(kernel), task_(std::move(task)), thread_([t = task_] {
               for (;;) {
@@ -187,6 +227,7 @@ public:
     void join() override {
         if (thread_.joinable()) thread_.join();
     }
+    /** Acorda a tarefa pelo Kernel. */
     void wake() override { kernel_.wake(*task_); }
 
 private:
@@ -197,25 +238,33 @@ private:
 
 } // namespace
 
+/** Cria o Kernel. */
 SimThreadAdapter::SimThreadAdapter() : kernel_(std::make_unique<Kernel>(*this)) {}
 
+/** Destrutor padrao (o Kernel e destruido junto). */
 SimThreadAdapter::~SimThreadAdapter() = default;
 
+/** Cria uma SimThread; spec e ignorado. */
 std::unique_ptr<IThread> SimThreadAdapter::createThread(const ThreadSpec&, std::function<void()> body) {
     return std::make_unique<SimThread>(std::move(body));
 }
 
+/** Registra a tarefa no Kernel e cria a SimPeriodicThread. */
 std::unique_ptr<IThread> SimThreadAdapter::createPeriodicThread(const ThreadSpec& spec,
                                                                 std::function<std::uint32_t()> cycle) {
     return std::make_unique<SimPeriodicThread>(*kernel_, kernel_->add(spec, std::move(cycle)));
 }
 
+/** Cria um SimMutex. */
 std::unique_ptr<IMutex> SimThreadAdapter::createMutex() { return std::make_unique<SimMutex>(); }
 
+/** Cria um SimSemaphore. */
 std::unique_ptr<ISemaphore> SimThreadAdapter::createSemaphore() { return std::make_unique<SimSemaphore>(); }
 
+/** Dorme a thread atual por ms milissegundos. */
 void SimThreadAdapter::sleepMs(std::uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
+/** Retorna o relogio monotonico em microssegundos. */
 std::int64_t SimThreadAdapter::nowUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::steady_clock::now().time_since_epoch()).count();

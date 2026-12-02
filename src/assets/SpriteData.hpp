@@ -5,6 +5,7 @@
 
 namespace pac {
 
+// Um sprite embutido: nome, dimensoes e pixels RGBA8.
 struct SpriteData {
     const char* name;           // caminho relativo sem extensao, ex.: "player_images/1"
     int w, h;
@@ -14,6 +15,11 @@ struct SpriteData {
 extern const SpriteData kSprites[]; // gerado
 extern const int kSpriteCount;      // gerado
 
-const SpriteData* findSprite(const char* name); // nullptr se nao existir
+/**
+ * Procura um sprite pelo nome.
+ * Parametro name: caminho relativo sem extensao, ex.: "player_images/1".
+ * Retorno: ponteiro para o sprite, ou nullptr se nao existir.
+ */
+const SpriteData* findSprite(const char* name);
 
 } // namespace pac

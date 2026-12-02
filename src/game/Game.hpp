@@ -10,7 +10,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <random>
 #include <vector>
 
 #include "game/Difficulty.hpp"
@@ -23,76 +22,123 @@
 #include "game/GameState.hpp"
 #include "graphics/GraphicsManager.hpp"
 #include "input/InputManager.hpp"
+#include "ports/IRandomAdapter.hpp"
+#include "ports/IRandomAdapter.hpp"
 #include "ports/IThreadAdapter.hpp"
 #include "threading/Priorities.hpp"
 
 namespace pac {
 
+/**
+ * Orquestrador do jogo: maquina de estados (menu, pausa, fases), regras, pontuacao e colisoes.
+ */
 class Game {
 public:
+    // Constantes de layout (pixels): tamanho da celula, alturas dos HUDs e janela minima.
     static constexpr int CELL = 20;
     static constexpr int HUD_TOP = 48;
     static constexpr int HUD_BOTTOM = 32;
     static constexpr int MIN_WINDOW_W = 560; // janela minima (menus); mapas maiores ampliam
     static constexpr int MIN_WINDOW_H = 700;
 
+    // Construtor: prepara um novo jogo, abre o menu e cria uma tarefa periodica por entidade.
     // Biblioteca de mapas ja carregados de arquivos (>= 1). A cada fase um deles e sorteado.
     // `direction`: entrada de inclinacao lida diretamente pelo jogador (deve viver mais que o Game).
     // `threads`: sistema de threads (simulado no PC, FreeRTOS na Black Pill); deve viver mais que o Game.
-    Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads);
+    // `random`: fonte de numeros aleatorios (sorteio de mapa e fantasmas); deve viver mais que o Game.
+    Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads, IRandomAdapter& random);
+    /** Destrutor: sinaliza o encerramento e junta as tarefas das entidades. */
     ~Game();
 
+    /** Retorno: largura da janela em pixels (cabe no maior mapa da biblioteca). */
     int windowWidth() const;
+    /** Retorno: altura da janela em pixels (mapa + HUDs, no maior mapa da biblioteca). */
     int windowHeight() const;
 
+    /**
+     * Trata uma acao de entrada (botoes/sair) conforme a tela atual. Thread de UI; trava rules_.
+     *
+     * Parametro action: acao recebida do InputManager.
+     */
     void handleInput(InputAction action);
-    void update();                                        // avanca um passo logico
+    /** Avanca um passo logico das telas (menu, pronto, morte, vitoria). Thread de UI; com o jogo rodando nao faz nada. */
+    void update();
     // Publica o estado (SharedGameState para as entidades + quadro para a thread grafica). O mapa NAO vai
     // no quadro: o GraphicsManager o coleta sozinho via map(). Chamado pela thread de UI; as tarefas das
     // entidades publicam sozinhas depois de cada passo.
     void commit();
+    /** Retorno: fila de quadros consumida pela thread grafica. */
     StateQueue& frames() { return frames_; }
     // Estado visual de cada entidade (0 = jogador, 1..4 = fantasmas). Cada entidade escreve so no seu;
     // o gerenciador grafico le. Os ponteiros valem pela vida do Game (sobrevivem a troca de fase).
+    // Retorno: vetor com um IDrawable por entidade.
     std::vector<const IDrawable*> entityViews() const;
+    /** Retorno: adapter de threads usado pelo jogo. */
     IThreadAdapter& threads() { return threads_; }
+    /** Retorno: provedor do mapa em jogo (o gerenciador grafico coleta o mapa por aqui). */
     const IMapProvider& map() const { return maze_; } // o gerenciador grafico coleta o mapa por aqui
     // ISR dos botoes: se o jogo esta rodando (Ready/Playing), muda o estado para Paused e devolve true;
     // caso contrario devolve false e a ISR enfileira a acao. Sem bloqueio nem alocacao.
+    // Retorno: true se pausou; false se nao estava rodando (ou o estado mudou no meio).
     bool pauseIfRunning();
+    /** Retorno: estado compartilhado do jogo (somente leitura). */
     const SharedGameState& sharedState() const { return shared_; } // acesso somente leitura
+    /** Retorno: false depois que o jogo pediu para encerrar. */
     bool isRunning() const { return running_.load(); }
+    /** Pede o encerramento do jogo e acorda a thread de UI. */
     void requestQuit() { running_ = false; wakeUi(); }
+    /** Retorno: true se esta em Playing (a thread de UI pode dormir). */
     bool playing() const { return state_.load() == GamePhase::Playing; } // true = a thread de UI pode dormir
     // Thread de UI (menus, pausa, fim de jogo...): dorme enquanto o jogo roda e e acordada quando o estado
     // muda ou chega uma acao (wake e seguro de ISR). Registrada por quem criou a thread.
+    // Parametro t: thread de UI a acordar (pode ser nullptr).
     void setUiThread(IThread* t) { ui_ = t; }
+    /** Acorda a thread de UI, se registrada (seguro de ISR). */
     void wakeUi() { if (IThread* t = ui_.load()) t->wake(); }
-    std::uint32_t tickMs() const;                         // duracao do passo logico
+    /** Retorno: duracao do passo logico em ms (da dificuldade atual). */
+    std::uint32_t tickMs() const;
 
 private:
+    /** Entrada no menu principal (A avanca a selecao, B confirma). Parametro action: acao recebida. */
     void handleMenuInput(InputAction action);
+    /** Entrada no menu de pausa (A avanca a selecao, B confirma). Parametro action: acao recebida. */
     void handlePauseInput(InputAction action);
+    /** Vai para o menu principal (zera a selecao e a tela de controles). */
     void openMenu();
+    /** Entra em pausa guardando o estado anterior (Ready ou Playing). */
     void openPause();
     void applyPendingPause();          // thread do jogo: zera o menu de pausa se a ISR pausou
+    // Parametro from: estado esperado. Parametro to: novo estado.
+    // Retorno: true se a transicao ocorreu (estado ainda era `from`).
     bool goTo(GamePhase from, GamePhase to); // from -> to so se o estado ainda for `from` (a ISR pode ter pausado)
+    /** Zera pontos, vidas e fase e comeca a fase 1. */
     void newGame();
     void startLevel();                // sorteia um mapa e comeca a fase
     void pickMaze();                  // sorteia o mapa (evita repetir o anterior)
     void buildEntities();             // cria jogador/fantasmas nas posicoes do mapa atual
     void resetEntities();             // reposiciona todos (apos morrer / novo nivel)
+    /** Verifica colisoes jogador x fantasmas: fantasma assustado e comido (pontua em combo); senao o jogador morre. */
     void checkCollisions();
+    /** Soma pontos e atualiza o recorde. Parametro pts: pontos a somar. */
     void addScore(int pts);
+    /** Efeito da pastilha de poder: assusta todos os fantasmas e zera o combo. */
     void powerUp();
+    // Parametro i: indice da entidade (0 = jogador). Retorno: ms ate a proxima execucao (0 = encerrar a tarefa).
     std::uint32_t entityCycle(std::size_t i); // um passo da entidade i (tarefa dela, escalonada pelo adapter)
+    // Parametro i: indice da entidade. Parametro m: movimento que ela acabou de executar.
     void afterStep(std::size_t i, const Move& m); // regras apos o passo de uma entidade (com rules_ travado)
+    /** Publica o estado (shared_ e frames_); exige rules_ ja travado. */
     void commitLocked();
+    // Parametro i: indice da entidade. Retorno: periodo em ms (base da dificuldade / speedFactor da entidade).
     float periodOf(std::size_t i) const; // tempo entre execucoes da entidade i (ms)
+    /** Retorno: instantanea imutavel do estado atual (menu ou partida) para leitores e desenho. */
     std::shared_ptr<const GameState> buildState() const;
+    /** Cria um SharedEntityState por entidade. Parametro threads: adapter para os mutexes. Retorno: vetor de estados. */
     static std::vector<std::unique_ptr<SharedEntityState>> makeViews(IThreadAdapter& threads);
 
     IThreadAdapter& threads_;         // primeiro: os recursos abaixo criam seus mutexes por ele
+    IRandomAdapter& random_;          // fabrica de geradores (cada fantasma cria o seu)
+    std::unique_ptr<IRandom> rng_{random_.create()}; // gerador proprio do Game (sorteio de mapa)
     SharedGameState shared_{threads_}; // recurso compartilhado: so este Game escreve
     StateQueue frames_{threads_};                   // quadros prontos para a thread grafica
     static constexpr std::size_t kEntities = 5;     // jogador + 4 fantasmas
@@ -103,7 +149,6 @@ private:
     long menuTick_{0};
     std::vector<Maze> mazes_;         // biblioteca de mapas
     int currentMaze_{-1};
-    std::mt19937 rng_{std::random_device{}()};
     SharedMaze maze_{threads_};           // mapa em jogo: recurso compartilhado (mutex), todas as entidades alteram
     std::unique_ptr<Player> player_;
     std::vector<std::unique_ptr<Ghost>> ghosts_;

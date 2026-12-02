@@ -13,11 +13,15 @@ namespace pac {
 
 namespace {
 
+/**
+ * Glifo da fonte bitmap: caractere e 7 linhas de 5 bits (bit mais alto = coluna esquerda).
+ */
 struct Glyph {
     char c;
     std::uint8_t rows[7];
 };
 
+// Tabela de glifos (A-Z, 0-9, ':', '!', '-', '.').
 const Glyph kFont[] = {
     {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}}, {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
     {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}}, {'D', {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}},
@@ -41,6 +45,11 @@ const Glyph kFont[] = {
     {'-', {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}}, {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}},
 };
 
+/**
+ * Procura o glifo de um caractere (minusculas viram maiusculas).
+ * Parametro c: caractere.
+ * Retorno: ponteiro para o glifo, ou nullptr se nao existir.
+ */
 const Glyph* findGlyph(char c) {
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     for (const auto& g : kFont)
@@ -50,18 +59,26 @@ const Glyph* findGlyph(char c) {
 
 } // namespace
 
+// Guarda o adapter grafico.
 GraphicsManager::GraphicsManager(std::unique_ptr<IGraphicsAdapter> port) : port_(std::move(port)) {}
 
+// Delega ao adapter; false se nao houver adapter.
 bool GraphicsManager::init(const std::string& title, int w, int h) {
     return port_ && port_->initialize(title, w, h);
 }
 
+// Carrega os sprites no conjunto sprites_ (funcao livre pac::loadSprites).
 bool GraphicsManager::loadSprites() { return pac::loadSprites(*port_, sprites_); }
 
+// Encerra o adapter, se existir.
 void GraphicsManager::shutdown() {
     if (port_) port_->shutdown();
 }
 
+/**
+ * Consome todos os quadros pendentes (vale o mais novo) e desenha: menu, ou labirinto + entidades + HUD (+ pausa).
+ * O instante atual e gravado em frame.nowUs para a interpolacao.
+ */
 void GraphicsManager::render() {
     constexpr Color kBlack{0, 0, 0, 255};
     if (!frames_) return;
@@ -92,25 +109,32 @@ void GraphicsManager::render() {
     endFrame();
 }
 
+// Repassa ao adapter.
 void GraphicsManager::pumpEvents() { port_->pumpEvents(); }
 
+// Limpa a tela com a cor de fundo.
 void GraphicsManager::beginFrame(Color background) { port_->clear(background); }
 
+// Apresenta o quadro desenhado.
 void GraphicsManager::endFrame() { port_->present(); }
 
+// Primitivas: apenas repassam ao adapter.
 void GraphicsManager::rect(float x, float y, float w, float h, Color c) { port_->fillRect(x, y, w, h, c); }
 void GraphicsManager::circle(float cx, float cy, float r, Color c) { port_->fillCircle(cx, cy, r, c); }
 void GraphicsManager::triangle(Point a, Point b, Point c, Color col) { port_->fillTriangle(a, b, c, col); }
 
+// Converte centro+tamanho em canto superior esquerdo e desenha a textura.
 void GraphicsManager::drawSprite(TextureId id, float cx, float cy, float size, double angleDeg) {
     port_->drawTexture(id, cx - size / 2, cy - size / 2, size, size, angleDeg);
 }
 
+// Cada caractere ocupa 6 colunas (5 do glifo + 1 de espaco); a ultima nao conta o espaco.
 float GraphicsManager::textWidth(const std::string& s, int scale) {
     if (s.empty()) return 0;
     return static_cast<float>(s.size() * 6 - 1) * static_cast<float>(scale);
 }
 
+// Desenha cada pixel aceso do glifo como um retangulo scale x scale.
 void GraphicsManager::text(float x, float y, const std::string& s, int scale, Color c) {
     const float sc = static_cast<float>(scale);
     float penX = x;
@@ -125,6 +149,7 @@ void GraphicsManager::text(float x, float y, const std::string& s, int scale, Co
     }
 }
 
+// Centraliza usando textWidth().
 void GraphicsManager::textCentered(float cx, float y, const std::string& s, int scale, Color c) {
     text(cx - textWidth(s, scale) / 2.0f, y, s, scale, c);
 }
@@ -143,6 +168,11 @@ constexpr Color kRed{235, 40, 40, 255};
 constexpr Color kDoor{255, 150, 200, 255};
 constexpr Color kDot{255, 214, 170, 255};
 
+/**
+ * Converte um vetor de direcao em indice de sprite.
+ * Parametro dx, dy: direcao.
+ * Retorno: 0 cima, 1 esquerda, 2 baixo, 3 direita (0 se parado).
+ */
 int dirIndexOf(int dx, int dy) {
     if (dy < 0) return 0; // cima
     if (dx < 0) return 1; // esquerda
@@ -151,7 +181,11 @@ int dirIndexOf(int dx, int dy) {
     return 0;
 }
 
-// Centro do sprite em pixels, interpolando entre a celula anterior e a atual.
+/**
+ * Calcula o centro do sprite em pixels, interpolando entre a celula anterior e a atual.
+ * Parametro d: estado visual da entidade. Parametro f: dados do quadro.
+ * Parametro cx, cy: saidas com o centro em pixels.
+ */
 void cellCenter(const DrawInfo& d, const FrameInfo& f, float& cx, float& cy) {
     // progresso do movimento: (passos desde que comecou + fracao do passo atual) / duracao
     const float a = (f.phase == GamePhase::Playing)
@@ -169,9 +203,13 @@ void cellCenter(const DrawInfo& d, const FrameInfo& f, float& cx, float& cy) {
 
 } // namespace
 
+/**
+ * Percorre os tiles e desenha cada um. Paredes ganham borda apenas nos lados sem parede vizinha.
+ */
 void GraphicsManager::drawMaze(const ITileSource& maze, const FrameInfo& f, bool flash, bool showPellets) {
     const Color edge = flash ? kWhite : kWallEdge;
     const int w = maze.tileWidth(), h = maze.tileHeight();
+    // Retorna true se (x,y) esta dentro do mapa e e parede; fora do mapa conta como nao-parede.
     auto isWall = [&](int x, int y) {
         if (x < 0 || y < 0 || x >= w || y >= h) return false;
         return maze.tile(x, y) == '#';
@@ -202,6 +240,10 @@ void GraphicsManager::drawMaze(const ITileSource& maze, const FrameInfo& f, bool
     }
 }
 
+/**
+ * Para cada entidade escolhe o sprite: jogador (boca animada, rotacionado pela direcao, ou animacao de morte),
+ * fantasma normal, assustado (pisca perto do fim) ou olhos. Some durante a morte e no fim de jogo.
+ */
 void GraphicsManager::drawEntities(const std::vector<const IDrawable*>& entities, const FrameInfo& f) {
     static const int kMouthCycle[6] = {0, 1, 2, 3, 2, 1}; // fechado -> aberto -> fechado
     const float size = f.cell * kSpriteScale;
@@ -247,6 +289,9 @@ void GraphicsManager::drawEntities(const std::vector<const IDrawable*>& entities
     }
 }
 
+/**
+ * Tela de controles se menu.controlsPage; senao titulo, desfile animado, lista de opcoes com cursor e recorde.
+ */
 void GraphicsManager::drawMenu(const MenuInfo& m, long tick) {
     const float cx = m.width / 2.0f;
 
@@ -294,6 +339,9 @@ void GraphicsManager::drawMenu(const MenuInfo& m, long tick) {
     textCentered(cx, m.height - 40, "A - NEXT   B - SELECT", 1, kWhite);
 }
 
+/**
+ * Escurece a tela e desenha um painel com borda, titulo PAUSED e as opcoes, destacando a selecionada.
+ */
 void GraphicsManager::drawPauseMenu(const MenuInfo& m) {
     const float cx = m.width / 2.0f;
     port_->fillRect(0, 0, m.width, m.height, Color{0, 0, 0, 170}); // escurece a partida
@@ -322,6 +370,9 @@ void GraphicsManager::drawPauseMenu(const MenuInfo& m) {
     textCentered(cx, py + panelH + 14, "A - NEXT   B - SELECT", 1, kWhite);
 }
 
+/**
+ * Desenha pontuacao, recorde, nivel, icones de vidas e a mensagem (READY!/GAME OVER) conforme h.message.
+ */
 void GraphicsManager::drawHud(const HudInfo& h) {
     text(12, 6, "SCORE", 2, kWhite);
     text(12, 26, std::to_string(h.score), 2, kYellow);
@@ -343,6 +394,7 @@ void GraphicsManager::drawHud(const HudInfo& h) {
     }
 }
 
+// Tempo e atraso: delegados ao adapter.
 std::uint32_t GraphicsManager::ticksMs() const { return port_->ticksMs(); }
 void GraphicsManager::delayMs(std::uint32_t ms) { port_->delayMs(ms); }
 

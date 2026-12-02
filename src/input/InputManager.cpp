@@ -4,19 +4,24 @@
 
 namespace pac {
 
+// Guarda o adapter e a zona morta.
 InputManager::InputManager(std::unique_ptr<IInputAdapter> port, float deadzone)
     : port_(std::move(port)), deadzone_(deadzone) {}
 
+// Inicializa o adapter, se existir.
 bool InputManager::init() { return port_ && port_->initialize(); }
 
+// Encerra o adapter, se existir.
 void InputManager::shutdown() {
     if (port_) port_->shutdown();
 }
 
+// Repassa o callback ao adapter, se existir.
 void InputManager::onButton(ButtonCallback cb) {
     if (port_) port_->setButtonCallback(std::move(cb));
 }
 
+// Converte o snapshot do adapter em acoes (ver declaracao).
 std::vector<InputAction> InputManager::poll() {
     std::vector<InputAction> actions;
     const InputSnapshot s = port_->poll();

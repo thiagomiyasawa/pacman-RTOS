@@ -7,6 +7,7 @@
 
 namespace pac {
 
+// Le o arquivo inteiro e delega a validacao a loadFromText; em erro prefixa a mensagem com o caminho.
 bool Maze::loadFromFile(const std::string& path, std::string& error) {
     std::ifstream f(path, std::ios::binary);
     if (!f) {
@@ -22,6 +23,9 @@ bool Maze::loadFromFile(const std::string& path, std::string& error) {
     return true;
 }
 
+// Passos: separa linhas (ignora vazias e ';'), iguala larguras, valida caracteres e marcadores
+// (P, X, 1, 2, 3 exatamente uma vez), exige ao menos um ponto e confere por BFS que todos os pontos
+// sao alcancaveis pelo jogador. Marcadores viram espaco no layout. So instala o mapa se tudo for valido.
 bool Maze::loadFromText(const std::string& text, std::string& error) {
     std::vector<std::string> rows;
     {
@@ -108,6 +112,8 @@ bool Maze::loadFromText(const std::string& text, std::string& error) {
     return true;
 }
 
+// Move o bit do id da celula de origem para a de destino, se o destino for passavel (e livre de
+// outros fantasmas quando avoidGhosts).
 bool Maze::moveEntity(int id, int fx, int fy, int tx, int ty, bool door, bool avoidGhosts) {
     if (!passable(tx, ty, door)) return false;
     if (avoidGhosts && ghostAt(tx, ty, id)) return false; // dois fantasmas nao ocupam a mesma celula
@@ -116,6 +122,7 @@ bool Maze::moveEntity(int id, int fx, int fy, int tx, int ty, bool door, bool av
     return true;
 }
 
+// Limpa a ocupacao, restaura a grade a partir do layout original e recalcula os pontos.
 void Maze::reset() {
     clearEntities();
     grid_ = layout_;
@@ -126,6 +133,7 @@ void Maze::reset() {
     totalDots_ = dots_;
 }
 
+// Parede nunca passa; porta so com door=true; x faz wrap; y fora da grade nao passa.
 bool Maze::passable(int x, int y, bool door) const {
     if (w_ == 0) return false;
     x = (x % w_ + w_) % w_;
@@ -136,6 +144,8 @@ bool Maze::passable(int x, int y, bool door) const {
     return true;
 }
 
+// BFS a partir da origem guardando, para cada celula, a direcao do primeiro passo (lambda expand:
+// visita os 4 vizinhos nao visitados e propaga a direcao herdada).
 int Maze::bfsDir(int sx, int sy, int tx, int ty) const {
     if (sx == tx && sy == ty) return -1;
     std::vector<int> first(static_cast<size_t>(w_) * h_, -2);
@@ -161,6 +171,7 @@ int Maze::bfsDir(int sx, int sy, int tx, int ty) const {
     return -1;
 }
 
+// Troca '.' / 'o' por espaco e decrementa o contador; devolve o item comido ou 0.
 char Maze::consume(int x, int y) {
     if (w_ == 0 || y < 0 || y >= h_) return 0;
     x = (x % w_ + w_) % w_;

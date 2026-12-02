@@ -12,36 +12,73 @@
 
 namespace pac {
 
+/** Linhas de interrupcao do jogo. */
 enum class Irq {
     Timer,   // tick periodico (acorda o loop do jogo)
     ButtonA, // botao A (borda de subida)
     ButtonB, // botao B
     Accel,   // acelerometro: dado novo / inclinacao mudou
     Quit,    // pedido de encerramento (fechar a janela no PC)
-    Count
+    Count    // sentinela: quantidade de linhas (nao e uma linha real)
 };
 
+/** Rotina de servico de interrupcao (ISR): sem parametros e sem retorno. */
 using IsrHandler = std::function<void()>;
 
+/** Interface de interrupcoes: associacao de ISRs, timers de hardware e secao critica. */
 class IInterruptAdapter {
 public:
     virtual ~IInterruptAdapter() = default;
 
-    // Associa a rotina `handler` a uma linha. priority: maior = mais urgente (roda antes se varias pendentes).
+    /**
+     * Associa uma rotina a uma linha de interrupcao.
+     *
+     * Parametro irq: linha a configurar.
+     * Parametro priority: maior = mais urgente (roda antes se varias estiverem pendentes).
+     * Parametro handler: ISR a executar quando a linha disparar.
+     */
     virtual void attach(Irq irq, int priority, IsrHandler handler) = 0;
+
+    /**
+     * Habilita (desmascara) uma linha.
+     *
+     * Parametro irq: linha a habilitar.
+     */
     virtual void enable(Irq irq) = 0;
+
+    /**
+     * Desabilita (mascara) uma linha; eventos pendentes sao descartados.
+     *
+     * Parametro irq: linha a desabilitar.
+     */
     virtual void disable(Irq irq) = 0;
 
-    // Configura/para um timer de hardware que dispara `irq` a cada `periodUs`.
+    /**
+     * Configura e inicia um timer de hardware que dispara a linha periodicamente.
+     *
+     * Parametro irq: linha disparada pelo timer.
+     * Parametro periodUs: periodo em microssegundos.
+     */
     virtual void startTimer(Irq irq, std::uint32_t periodUs) = 0;
+
+    /**
+     * Para o timer de hardware associado a uma linha.
+     *
+     * Parametro irq: linha cujo timer sera parado.
+     */
     virtual void stopTimer(Irq irq) = 0;
 
-    // Secao critica: nenhuma ISR roda enquanto estiver ativa (na placa: __disable_irq / taskENTER_CRITICAL).
-    // Aninhavel. Dentro de uma ISR nao faz nada.
+    /**
+     * Entra em secao critica: nenhuma ISR roda enquanto estiver ativa (na placa: __disable_irq /
+     * taskENTER_CRITICAL). Aninhavel. Dentro de uma ISR nao faz nada.
+     */
     virtual void enterCritical() = 0;
+
+    /** Sai da secao critica aberta por enterCritical (uma chamada por entrada). */
     virtual void exitCritical() = 0;
 
-    virtual bool inIsr() const = 0; // a thread atual esta dentro de uma ISR?
+    /** Retorno: true se a thread atual esta executando dentro de uma ISR. */
+    virtual bool inIsr() const = 0;
 };
 
 } // namespace pac

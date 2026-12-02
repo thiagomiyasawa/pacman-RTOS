@@ -13,11 +13,23 @@
 
 namespace pac {
 
+/** Ponte entre ISRs e o jogo: fila de eventos (botoes/Quit) e ultima direcao pedida. */
 class ActionQueue {
 public:
+    /**
+     * Construtor.
+     *
+     * Parametro irq: adapter de interrupcoes usado para as secoes criticas.
+     */
     explicit ActionQueue(IInterruptAdapter& irq) : irq_(irq) {}
 
-    // Chamado pelas ISRs (ou por uma leitura do hardware).
+    /**
+     * Chamado pelas ISRs (ou por uma leitura do hardware).
+     * Acoes de direcao (Up/Down/Left/Right) atualizam a direcao desejada; as demais
+     * viram eventos enfileirados dentro de uma secao critica.
+     *
+     * Parametro actions: acoes de entrada lidas.
+     */
     void push(const std::vector<InputAction>& actions) {
         std::vector<InputAction> events;
         for (InputAction a : actions) {
@@ -34,12 +46,17 @@ public:
         events_.insert(events_.end(), events.begin(), events.end());
     }
 
-    // Eventos pendentes (botoes/Quit), do mais antigo ao mais novo.
+    /**
+     * Retira todos os eventos pendentes (botoes/Quit), esvaziando a fila, dentro de secao critica.
+     *
+     * Retorno: eventos pendentes, do mais antigo ao mais novo.
+     */
     std::vector<InputAction> drainEvents() {
         CriticalSection cs(irq_);
         return std::exchange(events_, {});
     }
 
+    /** Retorno: referencia a direcao desejada mais recente (lida pelo Player). */
     const DesiredDirection& direction() const { return direction_; }
 
 private:
