@@ -45,6 +45,9 @@ add_executable(chomper
     src/main.cpp
     src/adapters/FileMapAdapter.cpp
     src/game/Game.cpp
+    src/game/EntityManager.cpp
+    src/game/Level.cpp
+    src/game/Screen.cpp
     src/game/Maze.cpp
     src/graphics/SpriteSheet.cpp
     src/graphics/GraphicsManager.cpp

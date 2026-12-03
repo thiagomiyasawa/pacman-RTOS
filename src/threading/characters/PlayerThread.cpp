@@ -40,12 +40,11 @@ void PlayerThread::afterMove(const Move& m) {
 void PlayerThread::afterCollisions() {
     Game& g = game();
     if (g.frightTimer_ > 0) {
-        if (--g.frightTimer_ == 0)
-            for (auto& gh : g.ghosts_) gh->clearFright();
+        if (--g.frightTimer_ == 0) g.entities_.clearFright();
     } else if (--g.modeTimer_ <= 0) {
         g.scatter_ = !g.scatter_;
-        g.modeTimer_ = g.scatter_ ? g.diff_.scatterTicks : g.diff_.chaseTicks;
-        for (auto& gh : g.ghosts_) gh->reverse();
+        g.modeTimer_ = g.scatter_ ? g.level_.difficulty().scatterTicks : g.level_.difficulty().chaseTicks;
+        g.entities_.reverseGhosts();
     }
 }
 

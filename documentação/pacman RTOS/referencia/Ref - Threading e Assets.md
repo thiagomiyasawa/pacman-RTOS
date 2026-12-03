@@ -1,6 +1,6 @@
 # Referência: threading, assets e ferramentas
 
-Voltar: [[Referência de funções]].
+Voltar: [[Referência de funções]]. Notas detalhadas das threads (incluindo `characters/`): [[threads]].
 
 ## Classes de thread (`threading/`)
 
@@ -12,7 +12,7 @@ Extraídas do `main()`: cada uma é dona de uma thread do sistema e do gerenciad
 |--------|----------------|
 | `GameThread(game, actions, threads)` | Cria a tarefa periódica e a registra no Game (`setUiThread`), para ISRs e entidades poderem acordá-la. |
 | `join()` | Espera a tarefa terminar. |
-| `cycle()` *(private)* | Drena os eventos das ISRs (`handleInput`), chama `update()` e `commit()`. Retorna 0 (jogo terminou), `kSleepUntilWoken` (jogo rodando) ou `tickMs()` (refresh das telas). |
+| `cycle()` *(private)* | Drena os eventos das ISRs (`handleInput`), chama `update()` e `commit()`. Também posta o quadro (`commit()`). Retorna 0 (jogo terminou), `kFrameMs` = 16 ms (jogo rodando) ou `tickMs()` (telas). |
 
 ### GraphicsThread (`GraphicsThread.hpp` / `.cpp`) — desenho, prioridade `prio::Graphics`
 
@@ -23,7 +23,7 @@ Dona do `GraphicsManager` e da janela (o SDL exige criar e usar a janela na mesm
 | `GraphicsThread(game, threads, makeAdapter, title)` | Cria a tarefa; `makeAdapter` é a fábrica do adapter gráfico (escolhida no `main`, chamada dentro da thread). |
 | `waitReady()` | Bloqueia até a inicialização terminar; `true` se o gráfico iniciou, `false` se falhou. |
 | `join()` | Espera a tarefa terminar. |
-| `cycle()` *(private)* | 1º ciclo: cria a janela, carrega sprites e liga frames/mapa/entidades. Depois: se o jogo acabou, destrói a janela e encerra; senão `pumpEvents()` + `render()`. |
+| `cycle()` *(private)* | 1º ciclo: cria a janela, carrega sprites e liga a fila de quadros (que já traz mapa e entidades). Depois: se o jogo acabou, destrói a janela e encerra; senão `pumpEvents()` + `render()`. |
 
 ### InputThread (`InputThread.hpp` / `.cpp`) — entrada e hardware simulado
 
@@ -103,3 +103,7 @@ Rodam no host durante o build.
 ## main (`main.cpp`)
 
 `main()` é o *composition root*: escolhe os adapters concretos, carrega os mapas, cria o `Game` e monta `GraphicsThread`, `InputThread` e `GameThread` (descritas acima). Passo a passo em [[main]].
+
+## Threads dos personagens (`threading/characters/`)
+
+Ver [[EntityThread]], [[PlayerThread]] e [[GhostThread]] (com as 4 estratégias).

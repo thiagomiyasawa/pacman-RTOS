@@ -4,7 +4,7 @@ Lista, classe por classe, das funções do projeto e para que serve cada uma. Ge
 
 | Nota | Conteúdo |
 |------|----------|
-| [[Ref - Jogo]] | `Game`, `Entity`, `Player`, `Ghost` (e as 4 estratégias), `Maze`, `SharedMaze`, `SharedEntityState`, `GameState`/`SharedGameState`/`StateQueue`, `Menu`, `DesiredDirection`, `Difficulty`, `Direction` |
+| [[Ref - Jogo]] | `Game`, `Screen`, `Level`, `EntityManager`, `Entity`, `Player`, `Ghost` (e as 4 estratégias), `Maze`, `SharedMaze`, `SharedEntityState`, `GameState`/`SharedGameState`/`StateQueue`, `Menu`, `DesiredDirection`, `Difficulty`, `Direction` |
 | [[Ref - Gráficos e Entrada]] | `GraphicsManager`, `Sprites`/`loadSprites`, interfaces de `Scene.hpp`, `InputManager` |
 | [[Ref - Ports]] | Interfaces (portas): `IGraphicsAdapter`, `IInputAdapter`, `IInterruptAdapter`, `IMapAdapter`, `IRandomAdapter`, `IThreadAdapter` |
 | [[Ref - Adapters]] | Implementações concretas: SDL2, simulação (`Sim*`), FreeRTOS, mapas, aleatório |

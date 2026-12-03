@@ -99,7 +99,7 @@ Todas as threads são tarefas do escalonador do `IThreadAdapter` (a thread `Kern
 |--------|------------------|
 | `Game` (UI) — [[Game]] | Menus, pausa, "pronto", morte, vitória e fim de jogo. **Dorme enquanto o jogo está rodando.** |
 | `Player` e 4 fantasmas — [[Player]], [[Ghost]] | Criados pelo `Game`. Cada um anda no próprio período e aplica as regras do jogo. |
-| `Graphics` | Dona da janela SDL. Coleta sozinha o mapa ([[SharedMaze]], via `game.map()`) e os quadros ([[GameState]], via `game.frames()`). |
+| `Graphics` | Dona da janela SDL. Consome os quadros ([[GameState]], via `game.frames()`), que já levam a cópia do mapa ([[SharedMaze]]) e o estado de cada entidade. |
 | `HwSim` | Simula o hardware, lendo o teclado (existe só na simulação). |
 
 > A entrada **não** é uma thread de software: botões e acelerômetro são **interrupções** (`IInterruptAdapter`).
@@ -131,10 +131,7 @@ auto graphicsThread = threads.createPeriodicThread(
             if (!gfx->loadSprites())
                 std::fprintf(stderr, "Aviso: alguns sprites nao foram carregados.\n");
             gfx->attachFrames(&game.frames());
-            // o próprio gerenciador coleta o estado do mapa
-            gfx->attachMap(&game.map());
-            // e o de cada entidade (só ela escreve no seu)
-            gfx->attachEntities(game.entityViews());
+            // cada quadro já traz a cópia do mapa e o estado visual das entidades (Game::commit)
             gfxOk = true;
             gfxReady->give();
             return 1;

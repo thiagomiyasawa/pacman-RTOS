@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "jogo/Game.md",
+                "file": "threads/GhostThread.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "Game"
+              "title": "GhostThread"
             }
           }
         ]
@@ -190,7 +190,17 @@
   },
   "active": "928d9fce77a88aea",
   "lastOpenFiles": [
+    "threads/ActionQueue.md",
     "jogo/Entity.md",
+    "threads/InputThread.md",
+    "threads/GraphicsThread.md",
+    "threads/GameThread.md",
+    "threads/GhostThread.md",
+    "threads/PlayerThread.md",
+    "threads/EntityThread.md",
+    "threads/threads.md",
+    "threads",
+    "jogo/Game.md",
     "main.md",
     "referencia/Ref - Threading e Assets.md",
     "referencia/Ref - Adapters.md",
@@ -206,7 +216,6 @@
     "jogo/jogo.md",
     "jogo/Ghost.md",
     "jogo/GameState.md",
-    "jogo/Game.md",
     "main.md.tmp.91492.0d3ec3efd087",
     "main.md.tmp.91492.dbe040e94801",
     "jogo/jogo.md.tmp.91492.37527a2d41e6",

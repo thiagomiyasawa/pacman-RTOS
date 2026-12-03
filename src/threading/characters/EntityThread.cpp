@@ -103,19 +103,19 @@ std::uint32_t EntityThread::cycle() {
     if (g.shutdown_.load() || !g.running_.load()) return 0;
 
     std::lock_guard<IMutex> lk(*g.rules_);
-    if (g.state_.load() != GamePhase::Playing) return kIdleMs;
+    if (!g.screen_.is(GamePhase::Playing)) return kIdleMs;
 
-    const float periodMs = g.periodOf(index_);
+    const float periodMs = g.entities_.periodOf(index_, g.level_.difficulty());
     const Move m = plan(*g.shared_.read()); // decide (le o estado publicado e o mapa)
     apply(m, g.threads_.nowUs(), periodMs); // executa: o personagem ja alterou o mapa em plan()
     afterMove(m);                           // regras proprias do personagem (pontuacao...)
     g.checkCollisions();
 
-    if (g.state_.load() == GamePhase::Playing) {
+    if (g.screen_.is(GamePhase::Playing)) {
         afterCollisions();
-        if (g.state_.load() == GamePhase::Playing && g.maze_.dotsLeft() <= 0 &&
-            g.goTo(GamePhase::Playing, GamePhase::Won)) {
-            g.timer_ = 20;
+        if (g.screen_.is(GamePhase::Playing) && g.level_.maze().dotsLeft() <= 0 &&
+            g.screen_.goTo(GamePhase::Playing, GamePhase::Won)) {
+            g.screen_.setTimer(20);
             g.wakeUi(); // vitoria: a thread de UI gerencia a tela e a troca de fase
         }
     }

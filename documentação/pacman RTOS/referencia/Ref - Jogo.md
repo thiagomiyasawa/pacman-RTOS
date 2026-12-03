@@ -4,28 +4,26 @@ Voltar: [[Referência de funções]]. Visão geral da pasta: [[jogo]].
 
 ## Game (`Game.hpp` / `Game.cpp`)
 
-Orquestrador: máquina de estados, regras, pontuação, colisões, fases. Detalhes de concorrência em [[Game]].
+Orquestrador: pontuação, vidas, regras e publicação do estado. Delega telas a `Screen`, fase/mapa a `Level` e personagens a `EntityManager` (seções abaixo). Detalhes em [[Game]].
 
 ### Públicas
 
 | Função | Para que serve |
 |--------|----------------|
-| `Game(mazes, direction, threads, random)` | Cria um jogo novo, abre o menu e cria **uma tarefa periódica por entidade** (jogador + 4 fantasmas), cada uma chamando `entityCycle(i)`. |
-| `~Game()` | Sinaliza o encerramento (`shutdown_`) e junta as tarefas das entidades antes de destruir o resto. |
-| `windowWidth()` | Largura da janela: cabe no maior mapa da biblioteca (mínimo `MIN_WINDOW_W`). |
-| `windowHeight()` | Altura da janela: maior mapa + HUDs (mínimo `MIN_WINDOW_H`). |
+| `Game(mazes, direction, threads, random)` | Cria `Level` e `EntityManager` (5 threads de personagem), inicia um jogo novo, abre o menu e só então inicia as tarefas. |
+| `~Game()` | Sinaliza o encerramento (`shutdown_`) e junta as tarefas (`entities_.join()`) antes de destruir o resto. |
+| `windowWidth()` | Largura da janela (delega a `Level::windowWidth`). |
+| `windowHeight()` | Altura da janela (delega a `Level::windowHeight`). |
 | `handleInput(action)` | Trata botões/Quit conforme a tela atual (menu, pausa, jogo, fim de jogo). Thread de UI; trava `rules_`. A inclinação **não** passa por aqui: o jogador lê `DesiredDirection` direto. |
 | `update()` | Avança um passo das telas (Ready → Playing, Dying → reinício/GameOver, Won → próxima fase, tick do menu). Com o jogo rodando não faz nada. |
-| `commit()` | Versão pública de `commitLocked()`: trava `rules_` e publica o estado. Chamada pela thread de UI. |
+| `commit()` | Trava `rules_`, monta o estado com a cópia do mapa e o `DrawInfo` das entidades, grava em `shared_` e posta o quadro em `frames_`. Chamada pela thread de UI. |
 | `frames()` | Devolve a fila de quadros (`StateQueue`) consumida pela thread gráfica. |
-| `entityViews()` | Devolve um `IDrawable` por entidade (0 = jogador, 1..4 = fantasmas) para o `GraphicsManager`. |
 | `threads()` | Devolve o adapter de threads em uso. |
-| `map()` | Devolve o mapa como `IMapProvider` (o gráfico pede `snapshot()` por aqui). |
-| `pauseIfRunning()` | **Contexto de ISR.** Se estiver em Ready/Playing, muda para Paused de forma atômica e acorda a UI. Retorna `true` se pausou. |
+| `pauseIfRunning()` | **Contexto de ISR.** Delega a `Screen::pauseIfRunning` e, se pausou, acorda a UI. Retorna `true` se pausou. |
 | `sharedState()` | Acesso somente leitura ao `SharedGameState`. |
 | `isRunning()` | `false` depois que o jogo pediu para encerrar. |
 | `requestQuit()` | Pede o encerramento e acorda a thread de UI. |
-| `playing()` | `true` se o estado é Playing (a thread de UI pode dormir). |
+| `playing()` | `true` se a tela é Playing (a thread de UI pode dormir). |
 | `setUiThread(t)` | Registra a thread de UI que será acordada por `wakeUi()`. |
 | `wakeUi()` | Acorda a thread de UI (seguro de ISR). |
 | `tickMs()` | Duração do passo lógico da dificuldade atual, em ms. |
@@ -34,26 +32,72 @@ Orquestrador: máquina de estados, regras, pontuação, colisões, fases. Detalh
 
 | Função | Para que serve |
 |--------|----------------|
-| `handleMenuInput(a)` | Menu principal: A avança a seleção, B confirma (PLAY / CONTROLS / QUIT); tela de controles volta com qualquer botão. |
-| `handlePauseInput(a)` | Menu de pausa: A avança, B executa RESUME / RESTART / MAIN MENU / QUIT. |
-| `openMenu()` | Reinicia o menu principal e muda o estado para Menu. |
-| `openPause()` | Reinicia o menu de pausa, guarda Ready/Playing e muda para Paused. |
-| `applyPendingPause()` | Se a ISR pausou, zera o menu de pausa (feito na thread do jogo, nunca na ISR). |
-| `goTo(from, to)` | Transição atômica de estado (`compare_exchange`): só ocorre se o estado ainda for `from`. Protege contra a ISR de pausa. |
-| `newGame()` | Zera pontos, vidas e fase e inicia a fase 1 (o recorde é mantido). |
-| `startLevel()` | Aplica a dificuldade da fase, sorteia o mapa e recria/reposiciona as entidades. |
-| `pickMaze()` | Sorteia um mapa da biblioteca (evita repetir o anterior) e o instala em `maze_`. |
-| `buildEntities()` | Recria jogador e fantasmas nas posições do mapa, define a % de liberação de cada fantasma e liga cada um ao mapa (`bindMaze`) e ao seu estado visual (`bindView`). |
-| `resetEntities()` | Reposiciona todas as entidades, zera medo/combo, volta ao modo dispersão e entra em Ready. |
-| `checkCollisions()` | Colisão = mesma célula ou troca de posição. Fantasma assustado é comido (200/400/800/1600); senão o jogador morre (Playing → Dying). |
+| `apply(action)` | Executa o que a `Screen` pediu: `NewGame` → `newGame()`, `Quit` → encerra, `None` → nada. |
+| `newGame()` | Zera pontos e vidas e inicia a fase 1 (o recorde é mantido). |
+| `startLevel(n)` | `level_.start(n)` (dificuldade + mapa), `entities_.configure(level_)` e `resetEntities()`. |
+| `resetEntities()` | `entities_.reset(...)`; zera medo/combo, volta ao modo dispersão e entra em Ready. |
+| `checkCollisions()` | Chama `entities_.checkCollisions(eaten)`: cada fantasma comido soma combo (200/400/800/1600); se o jogador foi atingido, Playing → Dying. |
 | `addScore(pts)` | Soma pontos e atualiza o recorde. |
-| `powerUp()` | Pastilha de poder: inicia o tempo de medo, zera o combo e assusta todos os fantasmas. |
-| `entityCycle(i)` | **Ciclo da tarefa da entidade i**: `plan()` → `apply()` → `afterStep()` → `commitLocked()`. Retorna os ms até o próximo ciclo (o período define a velocidade). |
-| `afterStep(i, m)` | Regras após o passo: pontua e conta o tempo (só jogador), alterna dispersão/perseguição, trata o fim do medo, colisões e vitória. |
-| `commitLocked()` | Constrói o estado, grava em `shared_` e posta em `frames_`. Exige `rules_` travado. |
-| `periodOf(i)` | Período da entidade i em ms = período base da dificuldade ÷ `speedFactor()`. |
+| `powerUp()` | Pastilha de poder: inicia o tempo de medo, zera o combo e assusta todos (`entities_.frighten()`). |
+| `commitLocked()` | Aplica pausa pendente e grava o estado em `shared_` (sem postar quadro). Exige `rules_` travado. Chamada pelas tarefas das entidades. |
 | `buildState()` | Monta a instantânea imutável (`GameState`): menu, ou quadro + HUD + posições + efeitos + menu de pausa. |
-| `makeViews(threads)` *(static)* | Cria um `SharedEntityState` por entidade. |
+
+O ciclo de cada entidade (`plan` → `apply` → `afterMove` → colisões → `afterCollisions` → `commitLocked`) está em `EntityThread::cycle`; o período vem de `EntityManager::periodOf`.
+
+## Screen (`Screen.hpp` / `Screen.cpp`)
+
+Telas, menus, temporizador e pausa pela ISR. Ver [[Screen]].
+
+| Função | Para que serve |
+|--------|----------------|
+| `phase()`, `is(p)` | Tela atual (atômico; seguro de ISR). |
+| `set(p)` | Muda para `p` sem condição. |
+| `goTo(from, to)` | Transição atômica (`compare_exchange`): só ocorre se a tela ainda for `from`. |
+| `openMenu()` | Zera o menu principal e os controles e vai para Menu. |
+| `openPause()` | Zera o menu de pausa, guarda Ready/Playing e vai para Paused. |
+| `resume()` | Sai da pausa voltando à tela anterior. |
+| `handleMenuInput(a)` | A avança a seleção, B confirma (PLAY → `NewGame`, CONTROLS, QUIT → `Quit`). |
+| `handlePauseInput(a)` | A avança, B executa RESUME / RESTART (`NewGame`) / MAIN MENU / QUIT (`Quit`). |
+| `pauseIfRunning()` | **Contexto de ISR.** Pausa de forma atômica se Ready/Playing. |
+| `applyPendingPause()` | Zera o menu de pausa na thread do jogo, se a ISR pausou. |
+| `setTimer(n)`, `timer()`, `tickTimer()` | Temporizador das telas transitórias (passos de UI); `tickTimer()` retorna `true` ao expirar. |
+| `tickMenu()`, `menuTick()` | Animação do menu principal. |
+| `menu()`, `pauseMenu()`, `showControls()` | Leitura para o desenho. |
+
+## Level (`Level.hpp` / `Level.cpp`)
+
+Fase atual. Ver [[Level]].
+
+| Função | Para que serve |
+|--------|----------------|
+| `Level(mazes, threads, random)` | Guarda a biblioteca de mapas, cria o `SharedMaze` e um gerador próprio. |
+| `start(number)` | Define a fase, calcula a dificuldade e sorteia/instala um mapa novo. |
+| `next()` | `start(number() + 1)`. |
+| `number()`, `difficulty()` | Número da fase e sua `Difficulty`. |
+| `maze()` | `SharedMaze&` em jogo (e versão `const`). |
+| `tickMs()` | Duração do passo lógico em ms. |
+| `releasePct(basePct)` | `basePct * releaseScale`: % para um fantasma sair da casa. |
+| `windowWidth()`, `windowHeight()` | Janela que cabe no maior mapa (mínimos `MIN_WINDOW_W/H`). |
+| `pickMaze()` *(private)* | Sorteia um mapa diferente do anterior e instala uma cópia limpa. |
+
+## EntityManager (`EntityManager.hpp` / `EntityManager.cpp`)
+
+Os 5 personagens (índice 0 = jogador, 1..4 = fantasmas). Ver [[EntityManager]].
+
+| Função | Para que serve |
+|--------|----------------|
+| `EntityManager(game, threads, random, direction, maze)` | Cria os personagens e seus estados visuais e liga cada um ao mapa e à sua visão. |
+| `~EntityManager()` | Chama `join()`. |
+| `start(threads)` | Inicia as tarefas. |
+| `join()` | Junta as tarefas e destrói os personagens. |
+| `configure(level)` | Posições iniciais do mapa e % de liberação dos fantasmas. |
+| `reset(maze)` | Limpa a ocupação e reposiciona todos. |
+| `periodOf(i, diff)` | Período base ÷ `speedFactor()` da entidade i. |
+| `frighten()`, `clearFright()`, `reverseGhosts()` | Efeitos em todos os fantasmas. |
+| `checkCollisions(eaten)` | Mesma célula ou troca de posição; assustado é comido (`eaten++`); normal retorna `true` (jogador atingido). |
+| `drawInfos()` | `DrawInfo` de cada entidade. |
+| `playerPos()`, `chaserPos()` | Posições do jogador e do Chaser. |
+| `addGhost<T>(game, random)` *(private)* | Cria um fantasma do tipo T e o guarda em `threads_`. |
 
 ---
 
