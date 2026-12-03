@@ -11,18 +11,26 @@ constexpr int kDeathTicks = 24; // duracao da animacao de morte (em passos de UI
 
 } // namespace
 
-// Inicia um jogo novo, abre o menu e cria as 5 tarefas periodicas (lambda: chama entityCycle(i)).
+// Inicia um jogo novo, abre o menu e cria as 5 threads de personagem (uma classe por personagem).
 Game::Game(std::vector<Maze> mazes, const DesiredDirection* direction, IThreadAdapter& threads,
            IRandomAdapter& random)
     : threads_(threads), random_(random), mazes_(std::move(mazes)), direction_(direction) {
+    // um personagem por classe (entidade + thread), na ordem dos indices; as tarefas ficam ociosas ate o jogo rodar
+    auto player = std::make_unique<PlayerThread>(*this, direction_);
+    player_ = player.get();
+    entityThreads_.push_back(std::move(player));
+    ghosts_.push_back(addGhost<ChaserThread>());
+    ghosts_.push_back(addGhost<AmbushThread>());
+    ghosts_.push_back(addGhost<FlankThread>());
+    ghosts_.push_back(addGhost<ShyThread>());
+    for (std::size_t i = 0; i < entityThreads_.size(); ++i) {
+        entityThreads_[i]->bindMaze(maze_);      // todos compartilham o mesmo mapa
+        entityThreads_[i]->bindView(*views_[i]); // cada um escreve so no proprio estado visual
+    }
+
     newGame();
     openMenu();
-
-    // uma tarefa periodica por entidade (jogador + 4 fantasmas); ociosas ate o jogo rodar
-    static const char* const kNames[] = {"Player", "Chaser", "Ambush", "Flank", "Shy"};
-    for (std::size_t i = 0; i < kEntities; ++i)
-        entityThreads_.push_back(threads_.createPeriodicThread(
-            ThreadSpec{kNames[i], i == 0 ? prio::Player : prio::Ghost}, [this, i] { return entityCycle(i); }));
+    for (auto& t : entityThreads_) t->start(threads_); // so agora: tudo construido e configurado
 }
 
 // Um estado compartilhado por entidade (kEntities).
@@ -42,7 +50,8 @@ std::vector<const IDrawable*> Game::entityViews() const {
 // Sinaliza o shutdown e destroi (junta) as tarefas antes dos demais membros.
 Game::~Game() {
     shutdown_ = true;
-    entityThreads_.clear(); // junta as tarefas das entidades antes de destruir o resto
+    for (auto& t : entityThreads_) t->join(); // as tarefas usam membros das derivadas: juntar antes de destruir
+    entityThreads_.clear();
 }
 
 // A janela cabe no maior mapa da biblioteca; os menores ficam centralizados.
@@ -134,11 +143,11 @@ void Game::pickMaze() {
     maze_.load(mazes_[idx]); // copia limpa: pontos intactos
 }
 
-// Recria jogador e fantasmas nas posicoes do mapa atual e liga cada um ao mapa e ao seu estado visual.
+// Configura jogador e fantasmas com as posicoes do mapa atual (os personagens sao os mesmos a cada fase).
 // Lambda release: converte a % base de liberacao pela releaseScale da dificuldade.
 void Game::buildEntities() {
     const Maze::Cell start = maze_.playerStart();
-    player_ = std::make_unique<Player>(start.x, start.y, direction_);
+    player_->configure(start.x, start.y);
 
     // fantasmas: o primeiro nasce na saida 'X' (ja perseguindo); os outros na casa ('1', '2', '3')
     const Maze::Cell s0 = maze_.ghostSpawn(0), s1 = maze_.ghostSpawn(1);
@@ -146,25 +155,16 @@ void Game::buildEntities() {
     // cada fantasma sai da casa quando o jogador ja comeu essa % dos pontos da fase; quanto maior a fase,
     // menor a porcentagem (releaseScale diminui), entao saem mais cedo
     auto release = [&](float basePct) { return basePct * diff_.releaseScale; };
-    ghosts_.clear();
-    ghosts_.push_back(std::make_unique<ChaserGhost>(s0.x, s0.y, 0.0f, true, random_)); // nasce fora da casa
-    ghosts_.push_back(std::make_unique<AmbushGhost>(s1.x, s1.y, release(10.0f), false, random_));
-    ghosts_.push_back(std::make_unique<FlankGhost>(s2.x, s2.y, release(30.0f), false, random_));
-    ghosts_.push_back(std::make_unique<ShyGhost>(s3.x, s3.y, release(50.0f), false, random_));
-
-    entities_.clear();
-    entities_.push_back(player_.get());
-    for (auto& g : ghosts_) entities_.push_back(g.get());
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-        entities_[i]->bindMaze(maze_, static_cast<int>(i)); // todas compartilham o mesmo mapa
-        entities_[i]->bindView(*views_[i]);                 // cada uma escreve so no proprio estado visual
-    }
+    ghosts_[0]->configure(s0.x, s0.y, 0.0f, true); // nasce fora da casa
+    ghosts_[1]->configure(s1.x, s1.y, release(10.0f), false);
+    ghosts_[2]->configure(s2.x, s2.y, release(30.0f), false);
+    ghosts_[3]->configure(s3.x, s3.y, release(50.0f), false);
 }
 
 // Periodo base (jogador ou fantasma) dividido pelo fator de velocidade da entidade.
 float Game::periodOf(std::size_t i) const {
     const float base = (i == 0) ? diff_.playerPeriodMs() : diff_.ghostPeriodMs();
-    return base / entities_[i]->speedFactor();
+    return base / entityThreads_[i]->speedFactor();
 }
 
 // Aplica a dificuldade da fase, sorteia o mapa e recria/reposiciona as entidades.
@@ -178,9 +178,9 @@ void Game::startLevel() {
 // Reposiciona todas as entidades no mapa, zera medo/combo, volta ao modo dispersao e entra em Ready.
 void Game::resetEntities() {
     maze_.clearEntities();
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-        entities_[i]->reset();
-        maze_.place(static_cast<int>(i), entities_[i]->x(), entities_[i]->y()); // posicao inicial no mapa
+    for (std::size_t i = 0; i < entityThreads_.size(); ++i) {
+        entityThreads_[i]->reset();
+        maze_.place(static_cast<int>(i), entityThreads_[i]->x(), entityThreads_[i]->y()); // posicao inicial no mapa
     }
     frightTimer_ = 0;
     combo_ = 0;
@@ -235,7 +235,7 @@ void Game::powerUp() {
 // Colisao = mesma celula ou troca de posicao no mesmo passo. Fantasma assustado e comido (200, 400, 800,
 // 1600 em combo); caso contrario o jogador morre (Playing -> Dying).
 void Game::checkCollisions() {
-    const Entity& p = *player_;
+    const EntityThread& p = *player_;
     for (auto& g : ghosts_) {
         if (!g->collidable()) continue;
         const bool same = g->x() == p.x() && g->y() == p.y();
@@ -288,56 +288,6 @@ void Game::update() {
                 startLevel();
             }
             return;
-    }
-}
-
-// Tarefa de uma entidade (indice 0 = jogador). O ESCALONADOR chama este ciclo a cada periodo da
-// entidade: e o tempo entre execucoes que define a velocidade (cada execucao anda 1 celula).
-std::uint32_t Game::entityCycle(std::size_t i) {
-    constexpr std::uint32_t kIdleMs = 10; // fora do jogo rodando a tarefa fica ociosa
-    if (shutdown_.load() || !running_.load()) return 0;
-
-    std::lock_guard<IMutex> lk(*rules_);
-    if (state_.load() != GamePhase::Playing || i >= entities_.size()) return kIdleMs;
-
-    Entity& e = *entities_[i];
-    const float periodMs = periodOf(i);
-    const Move m = e.plan(*shared_.read()); // decide (le o estado publicado e o mapa)
-    e.apply(m, threads_.nowUs(), periodMs); // executa: a entidade ja alterou o mapa em plan()
-    afterStep(i, m);                        // pontuacao, colisoes, temporizadores, vitoria
-    commitLocked();                         // publica o novo estado (entidades e desenho)
-    return static_cast<std::uint32_t>(std::max(1.0f, std::round(periodMs)));
-}
-
-// Apos o passo do jogador: pontua, conta o tempo, alterna dispersao/perseguicao e trata o fim do medo.
-// Apos qualquer entidade: colisoes e vitoria (sem pontos restantes).
-void Game::afterStep(std::size_t i, const Move& m) {
-    if (i == 0) { // passo do jogador: pontua, avanca o tempo do jogo
-        switch (m.ate) {
-            case '.': addScore(10); break;
-            case 'o': addScore(50); powerUp(); break;
-            default: break;
-        }
-        ++tick_;
-    }
-    checkCollisions();
-    if (state_.load() != GamePhase::Playing) return;
-
-    if (i == 0) {
-        // alterna dispersao/perseguicao (pausado enquanto ha fantasmas assustados)
-        if (frightTimer_ > 0) {
-            if (--frightTimer_ == 0)
-                for (auto& g : ghosts_) g->clearFright();
-        } else if (--modeTimer_ <= 0) {
-            scatter_ = !scatter_;
-            modeTimer_ = scatter_ ? diff_.scatterTicks : diff_.chaseTicks;
-            for (auto& g : ghosts_) g->reverse();
-        }
-    }
-
-    if (maze_.dotsLeft() <= 0 && goTo(GamePhase::Playing, GamePhase::Won)) {
-        timer_ = 20;
-        wakeUi(); // vitoria: a thread de UI gerencia a tela e a troca de fase
     }
 }
 

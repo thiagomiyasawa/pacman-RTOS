@@ -1,6 +1,6 @@
 #pragma once
 // Estado visual de UMA entidade como recurso compartilhado.
-//   - Escreve:  somente a propria entidade (write() e privado e so Entity e friend).
+//   - Escreve:  somente a propria entidade (write() e privado e so EntityThread e friend).
 //   - Le:       o GraphicsManager (como IDrawable), de qualquer thread.
 // Cada entidade tem o seu: a gerencia grafica coleta cada personagem direto da fonte, sem depender do
 // quadro do Game. O valor e uma copia (DrawInfo) tirada sob o mutex: quem le nunca ve a entidade pela metade.
@@ -12,9 +12,9 @@
 
 namespace pac {
 
-class Entity;
+class EntityThread;
 
-/** Estado visual (DrawInfo) de uma entidade, protegido por mutex; escrito so pela Entity e lido por qualquer thread. */
+/** Estado visual (DrawInfo) de uma entidade, protegido por mutex; escrito so pelo personagem (EntityThread) e lido por qualquer thread. */
 class SharedEntityState final : public IDrawable {
 public:
     /**
@@ -35,9 +35,9 @@ public:
     }
 
 private:
-    friend class Entity; // unico escritor
+    friend class EntityThread; // unico escritor
     /**
-     * Substitui o estado visual sob o mutex (so Entity chama).
+     * Substitui o estado visual sob o mutex (so EntityThread chama).
      *
      * Parametro d: novo estado visual.
      */

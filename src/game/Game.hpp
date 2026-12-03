@@ -13,19 +13,22 @@
 #include <vector>
 
 #include "game/Difficulty.hpp"
-#include "game/Entity.hpp"
-#include "game/Ghost.hpp"
 #include "game/Maze.hpp"
 #include "game/Menu.hpp"
-#include "game/Player.hpp"
 #include "game/SharedMaze.hpp"
 #include "game/GameState.hpp"
 #include "graphics/GraphicsManager.hpp"
 #include "input/InputManager.hpp"
 #include "ports/IRandomAdapter.hpp"
-#include "ports/IRandomAdapter.hpp"
 #include "ports/IThreadAdapter.hpp"
+#include "threading/characters/AmbushThread.hpp"
+#include "threading/characters/ChaserThread.hpp"
+#include "threading/characters/EntityThread.hpp"
+#include "threading/characters/GhostThread.hpp"
+#include "threading/characters/FlankThread.hpp"
+#include "threading/characters/PlayerThread.hpp"
 #include "threading/Priorities.hpp"
+#include "threading/characters/ShyThread.hpp"
 
 namespace pac {
 
@@ -99,6 +102,10 @@ public:
     std::uint32_t tickMs() const;
 
 private:
+    // O passo de cada entidade vive na thread dela (threading/characters); estas classes usam o estado interno.
+    friend class EntityThread;
+    friend class PlayerThread;
+
     /** Entrada no menu principal (A avanca a selecao, B confirma). Parametro action: acao recebida. */
     void handleMenuInput(InputAction action);
     /** Entrada no menu de pausa (A avanca a selecao, B confirma). Parametro action: acao recebida. */
@@ -115,7 +122,7 @@ private:
     void newGame();
     void startLevel();                // sorteia um mapa e comeca a fase
     void pickMaze();                  // sorteia o mapa (evita repetir o anterior)
-    void buildEntities();             // cria jogador/fantasmas nas posicoes do mapa atual
+    void buildEntities();             // configura jogador/fantasmas com as posicoes e regras do mapa atual
     void resetEntities();             // reposiciona todos (apos morrer / novo nivel)
     /** Verifica colisoes jogador x fantasmas: fantasma assustado e comido (pontua em combo); senao o jogador morre. */
     void checkCollisions();
@@ -123,13 +130,16 @@ private:
     void addScore(int pts);
     /** Efeito da pastilha de poder: assusta todos os fantasmas e zera o combo. */
     void powerUp();
-    // Parametro i: indice da entidade (0 = jogador). Retorno: ms ate a proxima execucao (0 = encerrar a tarefa).
-    std::uint32_t entityCycle(std::size_t i); // um passo da entidade i (tarefa dela, escalonada pelo adapter)
-    // Parametro i: indice da entidade. Parametro m: movimento que ela acabou de executar.
-    void afterStep(std::size_t i, const Move& m); // regras apos o passo de uma entidade (com rules_ travado)
     /** Publica o estado (shared_ e frames_); exige rules_ ja travado. */
     void commitLocked();
     // Parametro i: indice da entidade. Retorno: periodo em ms (base da dificuldade / speedFactor da entidade).
+    /** Cria um fantasma do tipo T (indice = tamanho atual), guarda-o em entityThreads_ e o devolve. */
+    template <class T> GhostThread* addGhost() {
+        auto g = std::make_unique<T>(*this, random_);
+        GhostThread* raw = g.get();
+        entityThreads_.push_back(std::move(g));
+        return raw;
+    }
     float periodOf(std::size_t i) const; // tempo entre execucoes da entidade i (ms)
     /** Retorno: instantanea imutavel do estado atual (menu ou partida) para leitores e desenho. */
     std::shared_ptr<const GameState> buildState() const;
@@ -150,10 +160,9 @@ private:
     std::vector<Maze> mazes_;         // biblioteca de mapas
     int currentMaze_{-1};
     SharedMaze maze_{threads_};           // mapa em jogo: recurso compartilhado (mutex), todas as entidades alteram
-    std::unique_ptr<Player> player_;
-    std::vector<std::unique_ptr<Ghost>> ghosts_;
+    PlayerThread* player_{nullptr};      // personagens: cada um e entidade + thread (dono: entityThreads_)
+    std::vector<GhostThread*> ghosts_;
     const DesiredDirection* direction_; // entrada lida direto pelo jogador
-    std::vector<Entity*> entities_;   // visao polimorfica de todos
 
     // state_ e atomico: a ISR dos botoes le o estado e, se o jogo esta rodando, muda para Paused.
     // As transicoes da thread do jogo que podem concorrer com isso usam compare-exchange (ver goTo()).
@@ -174,7 +183,7 @@ private:
     std::unique_ptr<IMutex> rules_{threads_.createMutex()};
     std::atomic<IThread*> ui_{nullptr};
     std::atomic<bool> shutdown_{false};
-    std::vector<std::unique_ptr<IThread>> entityThreads_; // por ultimo: juntadas antes do resto ser destruido
+    std::vector<std::unique_ptr<EntityThread>> entityThreads_; // personagens (entidade + thread); por ultimo: juntados antes do resto
 };
 
 } // namespace pac

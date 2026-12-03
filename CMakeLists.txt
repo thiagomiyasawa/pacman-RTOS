@@ -46,9 +46,6 @@ add_executable(chomper
     src/adapters/FileMapAdapter.cpp
     src/game/Game.cpp
     src/game/Maze.cpp
-    src/game/Entity.cpp
-    src/game/Player.cpp
-    src/game/Ghost.cpp
     src/graphics/SpriteSheet.cpp
     src/graphics/GraphicsManager.cpp
     src/adapters/SDL2GraphicsAdapter.cpp
@@ -57,6 +54,13 @@ add_executable(chomper
     src/adapters/SimInterruptAdapter.cpp
     src/input/InputManager.cpp
     src/threading/GameThread.cpp
+    src/threading/characters/EntityThread.cpp
+    src/threading/characters/PlayerThread.cpp
+    src/threading/characters/GhostThread.cpp
+    src/threading/characters/ChaserThread.cpp
+    src/threading/characters/AmbushThread.cpp
+    src/threading/characters/FlankThread.cpp
+    src/threading/characters/ShyThread.cpp
     src/threading/GraphicsThread.cpp
     src/threading/InputThread.cpp
     src/assets/SpriteData.cpp

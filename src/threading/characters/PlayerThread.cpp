@@ -1,13 +1,11 @@
-#include "game/Player.hpp"
+#include "threading/characters/PlayerThread.hpp"
+
+#include "game/Game.hpp"
 
 namespace pac {
 
-/** Cria o jogador na posicao inicial (direcao inicial: esquerda) com a fonte de direcao dada. */
-Player::Player(int startX, int startY, const DesiredDirection* input)
-    : Entity(startX, startY, -1, 0), input_(input) {}
-
 /** Le a direcao desejada, vira se livre, tenta andar no mapa e consome o item da celula de destino. */
-Move Player::plan(const World&) {
+Move PlayerThread::plan(const World&) {
     Move m;
     int ndx = dx_, ndy = dy_;
     int wantDx = dx_, wantDy = dy_;
@@ -27,6 +25,28 @@ Move Player::plan(const World&) {
         m.ate = maze_->consume(x_ + ndx, y_ + ndy);
     }
     return m;
+}
+
+void PlayerThread::afterMove(const Move& m) {
+    Game& g = game();
+    switch (m.ate) {
+        case '.': g.addScore(10); break;
+        case 'o': g.addScore(50); g.powerUp(); break;
+        default: break;
+    }
+    ++g.tick_;
+}
+
+void PlayerThread::afterCollisions() {
+    Game& g = game();
+    if (g.frightTimer_ > 0) {
+        if (--g.frightTimer_ == 0)
+            for (auto& gh : g.ghosts_) gh->clearFright();
+    } else if (--g.modeTimer_ <= 0) {
+        g.scatter_ = !g.scatter_;
+        g.modeTimer_ = g.scatter_ ? g.diff_.scatterTicks : g.diff_.chaseTicks;
+        for (auto& gh : g.ghosts_) gh->reverse();
+    }
 }
 
 } // namespace pac
