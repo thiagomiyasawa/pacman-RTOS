@@ -36,26 +36,14 @@ public:
      * Retorno: true se a inicializacao funcionou.
      */
     bool init(const std::string& title, int width, int height);
-    // Fila de quadros do jogo: render() consome o que o Game postou e desenha o mais novo,
-    // interpolando o movimento pelo tempo decorrido desde o ultimo passo logico.
+    // Fila de quadros do jogo: a thread do jogo coleta tudo (estado, mapa, entidades) e POSTA um quadro
+    // completo; render() CONSOME a fila e monta a tela com o mais novo, interpolando o movimento pelo
+    // tempo decorrido desde o ultimo passo logico.
     /**
      * Liga a fila de quadros que render() consome.
      * Parametro frames: fila do jogo (nao e dona; deve viver mais que o gerenciador).
      */
     void attachFrames(StateQueue* frames) { frames_ = frames; }
-    // Mapa: o proprio gerenciador coleta o estado do labirinto a cada quadro (nao vem no quadro do Game).
-    /**
-     * Liga a fonte do estado do mapa.
-     * Parametro map: provedor de snapshots do labirinto (nao e dono).
-     */
-    void attachMap(const IMapProvider* map) { map_ = map; }
-    // Entidades: o gerenciador le o estado visual de cada uma direto do local compartilhado dela
-    // (so a entidade escreve); nao vem no quadro do Game.
-    /**
-     * Registra as entidades desenhaveis (jogador e fantasmas).
-     * Parametro entities: lista de ponteiros nao-donos; a lista e movida para dentro do gerenciador.
-     */
-    void attachEntities(std::vector<const IDrawable*> entities) { entities_ = std::move(entities); }
     /**
      * Desenha um quadro completo: consome a fila, interpola o movimento e desenha menu ou partida.
      * Nao faz nada se nao houver fila ou ainda nao existir nenhum quadro recebido.
@@ -93,10 +81,10 @@ public:
     void drawMaze(const ITileSource& maze, const FrameInfo& frame, bool flash, bool showPellets);
     /**
      * Desenha jogador e fantasmas escolhendo sprite, direcao e animacao conforme a fase.
-     * Parametro entities: entidades a desenhar (ponteiros nulos sao ignorados).
+     * Parametro entities: estado visual das entidades, coletado no quadro.
      * Parametro frame: dados do quadro, usados na interpolacao do movimento.
      */
-    void drawEntities(const std::vector<const IDrawable*>& entities, const FrameInfo& frame);
+    void drawEntities(const std::vector<DrawInfo>& entities, const FrameInfo& frame);
     /**
      * Desenha pontuacao, recorde, nivel, vidas e a mensagem central.
      * Parametro hud: dados do HUD.
@@ -172,8 +160,6 @@ private:
     std::unique_ptr<IGraphicsAdapter> port_;
     Sprites sprites_{};
     StateQueue* frames_{nullptr};
-    const IMapProvider* map_{nullptr};
-    std::vector<const IDrawable*> entities_; // fontes de estado visual (uma por entidade)
     std::shared_ptr<const GameState> current_; // ultimo quadro consumido
 };
 

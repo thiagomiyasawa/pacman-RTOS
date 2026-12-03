@@ -66,20 +66,14 @@ public:
     void handleInput(InputAction action);
     /** Avanca um passo logico das telas (menu, pronto, morte, vitoria). Thread de UI; com o jogo rodando nao faz nada. */
     void update();
-    // Publica o estado (SharedGameState para as entidades + quadro para a thread grafica). O mapa NAO vai
-    // no quadro: o GraphicsManager o coleta sozinho via map(). Chamado pela thread de UI; as tarefas das
-    // entidades publicam sozinhas depois de cada passo.
+    // Chamado pela thread do jogo a cada ciclo: COLETA o que a tela precisa (estado, copia do mapa e o
+    // estado visual de cada entidade), publica o estado e POSTA o quadro completo na fila (frames()). As
+    // tarefas das entidades so atualizam o SharedGameState depois de cada passo; nao postam quadros.
     void commit();
     /** Retorno: fila de quadros consumida pela thread grafica. */
     StateQueue& frames() { return frames_; }
-    // Estado visual de cada entidade (0 = jogador, 1..4 = fantasmas). Cada entidade escreve so no seu;
-    // o gerenciador grafico le. Os ponteiros valem pela vida do Game (sobrevivem a troca de fase).
-    // Retorno: vetor com um IDrawable por entidade.
-    std::vector<const IDrawable*> entityViews() const;
     /** Retorno: adapter de threads usado pelo jogo. */
     IThreadAdapter& threads() { return threads_; }
-    /** Retorno: provedor do mapa em jogo (o gerenciador grafico coleta o mapa por aqui). */
-    const IMapProvider& map() const { return maze_; } // o gerenciador grafico coleta o mapa por aqui
     // ISR dos botoes: se o jogo esta rodando (Ready/Playing), muda o estado para Paused e devolve true;
     // caso contrario devolve false e a ISR enfileira a acao. Sem bloqueio nem alocacao.
     // Retorno: true se pausou; false se nao estava rodando (ou o estado mudou no meio).
@@ -130,7 +124,7 @@ private:
     void addScore(int pts);
     /** Efeito da pastilha de poder: assusta todos os fantasmas e zera o combo. */
     void powerUp();
-    /** Publica o estado (shared_ e frames_); exige rules_ ja travado. */
+    /** Publica o estado so no shared_ (leitura das entidades); exige rules_ ja travado. */
     void commitLocked();
     // Parametro i: indice da entidade. Retorno: periodo em ms (base da dificuldade / speedFactor da entidade).
     /** Cria um fantasma do tipo T (indice = tamanho atual), guarda-o em entityThreads_ e o devolve. */
@@ -142,7 +136,7 @@ private:
     }
     float periodOf(std::size_t i) const; // tempo entre execucoes da entidade i (ms)
     /** Retorno: instantanea imutavel do estado atual (menu ou partida) para leitores e desenho. */
-    std::shared_ptr<const GameState> buildState() const;
+    std::shared_ptr<GameState> buildState() const;
     /** Cria um SharedEntityState por entidade. Parametro threads: adapter para os mutexes. Retorno: vetor de estados. */
     static std::vector<std::unique_ptr<SharedEntityState>> makeViews(IThreadAdapter& threads);
 

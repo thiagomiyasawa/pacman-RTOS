@@ -100,10 +100,8 @@ void GraphicsManager::render() {
     frame.nowUs = nowUs;
 
     beginFrame(kBlack);
-    if (map_) { // coleta o estado atual do mapa por conta propria
-        if (const auto map = map_->snapshot()) drawMaze(*map, frame, s->flash, s->pellets);
-    }
-    drawEntities(entities_, frame); // cada entidade e lida do proprio local compartilhado
+    if (s->map) drawMaze(*s->map, frame, s->flash, s->pellets); // mapa e entidades vem prontos no quadro
+    drawEntities(s->entities, frame);
     drawHud(s->hud);
     if (s->paused) drawPauseMenu(s->pauseInfo);
     endFrame();
@@ -244,14 +242,12 @@ void GraphicsManager::drawMaze(const ITileSource& maze, const FrameInfo& f, bool
  * Para cada entidade escolhe o sprite: jogador (boca animada, rotacionado pela direcao, ou animacao de morte),
  * fantasma normal, assustado (pisca perto do fim) ou olhos. Some durante a morte e no fim de jogo.
  */
-void GraphicsManager::drawEntities(const std::vector<const IDrawable*>& entities, const FrameInfo& f) {
+void GraphicsManager::drawEntities(const std::vector<DrawInfo>& entities, const FrameInfo& f) {
     static const int kMouthCycle[6] = {0, 1, 2, 3, 2, 1}; // fechado -> aberto -> fechado
     const float size = f.cell * kSpriteScale;
     const int anim = static_cast<int>((f.tick / 2) % 2);
 
-    for (const IDrawable* e : entities) {
-        if (!e) continue;
-        const DrawInfo d = e->drawInfo(); // coleta o estado da entidade
+    for (const DrawInfo& d : entities) {
         float cx, cy;
         cellCenter(d, f, cx, cy);
         const int dir = dirIndexOf(d.dx, d.dy);

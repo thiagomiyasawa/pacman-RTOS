@@ -40,13 +40,6 @@ std::vector<std::unique_ptr<SharedEntityState>> Game::makeViews(IThreadAdapter& 
     return v;
 }
 
-// Ponteiros somente leitura para os estados visuais das entidades.
-std::vector<const IDrawable*> Game::entityViews() const {
-    std::vector<const IDrawable*> v;
-    for (const auto& s : views_) v.push_back(s.get());
-    return v;
-}
-
 // Sinaliza o shutdown e destroi (junta) as tarefas antes dos demais membros.
 Game::~Game() {
     shutdown_ = true;
@@ -312,23 +305,29 @@ bool Game::goTo(GamePhase from, GamePhase to) {
     return state_.compare_exchange_strong(from, to);
 }
 
-// Versao publica de commitLocked: trava rules_ e publica o estado.
+// Thread do jogo: coleta o que a tela precisa (copia do mapa + estado visual de cada entidade), publica o
+// estado e posta o quadro completo na fila consumida pela thread grafica.
 void Game::commit() {
     std::lock_guard<IMutex> lk(*rules_);
-    commitLocked();
-}
-
-// Constroi o estado atual, grava no recurso compartilhado e posta na fila de quadros.
-void Game::commitLocked() {
     applyPendingPause();
     auto s = buildState();
+    if (!s->menu) {
+        s->map = maze_.snapshot();
+        for (const auto& v : views_) s->entities.push_back(v->drawInfo());
+    }
     shared_.write(s);
     frames_.push(std::move(s));
 }
 
+// Tarefas das entidades: so atualizam o estado compartilhado (o quadro e postado pela thread do jogo).
+void Game::commitLocked() {
+    applyPendingPause();
+    shared_.write(buildState());
+}
+
 // Monta a instantanea: no menu, so os dados do menu; na partida, quadro, HUD, posicoes, efeitos
 // (flash/pastilhas piscando) e menu de pausa. O labirinto e centralizado entre os HUDs.
-std::shared_ptr<const GameState> Game::buildState() const {
+std::shared_ptr<GameState> Game::buildState() const {
     auto snap = std::make_shared<GameState>();
 
     if (state_ == GamePhase::Menu) {

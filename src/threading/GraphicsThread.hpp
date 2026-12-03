@@ -22,7 +22,7 @@ public:
     /**
      * Cria e inicia a tarefa.
      *
-     * Parametro game: jogo de onde vem quadros, mapa e entidades (deve viver mais que esta thread).
+     * Parametro game: jogo de onde vem a fila de quadros (deve viver mais que esta thread).
      * Parametro threads: adapter que cria a tarefa periodica e o semaforo de inicializacao.
      * Parametro makeAdapter: fabrica do adapter grafico.
      * Parametro title: titulo da janela.
@@ -41,7 +41,7 @@ public:
 
 private:
     /**
-     * Um ciclo da thread. 1o ciclo: cria a janela, carrega sprites, liga frames/mapa/entidades e libera
+     * Um ciclo da thread. 1o ciclo: cria a janela, carrega sprites, liga a fila de quadros e libera
      * o semaforo (tambem em caso de falha). Depois: se o jogo terminou destroi a janela e encerra; senao
      * processa eventos e desenha.
      *

@@ -19,10 +19,10 @@ void GameThread::join() {
 std::uint32_t GameThread::cycle() {
     if (!game_.isRunning()) return 0;
     for (InputAction a : actions_.drainEvents()) game_.handleInput(a); // acoes enfileiradas pelas ISRs
-    game_.update();
-    game_.commit();
+    if (!game_.playing()) game_.update(); // as telas avancam no passo logico; jogando, quem anda sao as entidades
+    game_.commit();                       // coleta e posta o quadro para a thread grafica
     if (!game_.isRunning()) return 0;
-    return game_.playing() ? kSleepUntilWoken : game_.tickMs();
+    return game_.playing() ? kFrameMs : game_.tickMs();
 }
 
 } // namespace pac

@@ -1,6 +1,6 @@
 #pragma once
 // Estado atual do jogo como RECURSO COMPARTILHADO.
-//   - Leem:     as entidades (jogador/fantasmas), a thread grafica (GraphicsManager) e o proprio Game.
+//   - Leem:     as entidades (jogador/fantasmas) e o proprio Game; a thread grafica le os quadros da StateQueue.
 //   - Escreve:  somente o Game. SharedGameState::write() e privado e so o Game e friend.
 // O estado publicado e imutavel (shared_ptr<const GameState>): quem le recebe uma copia consistente
 // e nunca ve o Game no meio de uma atualizacao.
@@ -38,7 +38,10 @@ struct GameState {
     bool scatter{true};           // fase de dispersao (fantasmas vao para seus cantos)
     Pos player;
     Pos chaser;                   // fantasma "perseguidor" (usado pela estrategia de flanco)
-    // (o estado visual de cada entidade NAO vem aqui: cada uma publica o proprio SharedEntityState)
+    // Dados coletados pela thread do jogo ao postar o quadro na fila (o shared_ das entidades nao os preenche):
+    // a thread grafica so consome e desenha, sem consultar mais nada do jogo.
+    std::shared_ptr<const ITileSource> map;  // copia consistente do labirinto naquele instante
+    std::vector<DrawInfo> entities;          // estado visual de cada entidade (0 = jogador, 1..4 = fantasmas)
     FrameInfo frame;
     HudInfo hud;
     bool flash{false};

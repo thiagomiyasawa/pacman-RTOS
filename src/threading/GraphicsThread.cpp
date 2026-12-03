@@ -30,9 +30,7 @@ std::uint32_t GraphicsThread::cycle() {
             return 0;
         }
         if (!gfx_->loadSprites()) std::fprintf(stderr, "Aviso: alguns sprites nao foram carregados.\n");
-        gfx_->attachFrames(&game_.frames());
-        gfx_->attachMap(&game_.map());               // o proprio gerenciador coleta o estado do mapa
-        gfx_->attachEntities(game_.entityViews());   // e o de cada entidade (so ela escreve no seu)
+        gfx_->attachFrames(&game_.frames()); // consome os quadros postados pela thread do jogo
         ok_ = true;
         ready_->give();
         return 1;

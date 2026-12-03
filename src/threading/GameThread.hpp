@@ -1,7 +1,7 @@
 #pragma once
-// Thread de UI do jogo (prioridade prio::Game): gerencia as telas (menu, pausa, pronto, morte, vitoria,
-// fim de jogo). Com o jogo rodando (Playing) dorme ate alguem chamar Game::wakeUi(); as tarefas das
-// entidades fazem o jogo andar por conta propria.
+// Thread do jogo (prioridade prio::Game): gerencia as telas (menu, pausa, pronto, morte, vitoria, fim de
+// jogo) e e a PRODUTORA de quadros: a cada ciclo coleta o que a tela precisa (estado, mapa, entidades) e
+// posta o quadro na fila que a thread grafica consome. As tarefas das entidades fazem o jogo andar.
 #include <cstdint>
 #include <memory>
 
@@ -30,10 +30,12 @@ private:
     /**
      * Um ciclo da UI: drena os eventos, chama Game::update() e Game::commit().
      *
-     * Retorno: ms ate o proximo ciclo; 0 = encerrar (jogo terminou); kSleepUntilWoken = dormir
-     * enquanto o jogo roda; tickMs() = periodo de refresh das telas.
+     * Retorno: ms ate o proximo ciclo; 0 = encerrar (jogo terminou); kFrameMs enquanto o jogo roda
+     * (taxa de quadros); tickMs() nas telas (menu, pausa...), cujo tempo logico anda a esse passo.
      */
     std::uint32_t cycle();
+
+    static constexpr std::uint32_t kFrameMs = 16; // periodo de postagem de quadros com o jogo rodando
 
     Game& game_;
     ActionQueue& actions_;

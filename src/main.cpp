@@ -69,7 +69,7 @@ int main() {
     // que decide quando cada uma roda (periodo e prioridade):
     //   GameThread     - UI: menus, pausa, pronto, morte, vitoria, fim de jogo; DORME enquanto o jogo roda
     //   Player e 4 fantasmas - criados pelo Game; cada um anda no proprio periodo e aplica as regras
-    //   GraphicsThread - dona da janela SDL; coleta sozinha o mapa (game.map()) e os quadros (game.frames())
+    //   GraphicsThread - dona da janela SDL; consome os quadros (game.frames()) postados pela thread do jogo e desenha
     //   InputThread    - dona da entrada: botoes/acelerometro sao INTERRUPCOES (ISRs); a thread HwSim so
     //                    simula o hardware que nao tem interrupcao propria no PC
 
