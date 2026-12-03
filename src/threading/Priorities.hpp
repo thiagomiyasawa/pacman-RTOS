@@ -5,7 +5,8 @@
 namespace pac::prio {
 
 // ---- threads (tarefas) ----
-constexpr int Game = 5;     // thread de UI: menus, pausa, fim de jogo (dorme com o jogo rodando)
+constexpr int Input = 6;    // leitura de perifericos (acelerometro por polling): acima do jogador, dado sempre fresco
+constexpr int Game = 5;    // thread de UI: menus, pausa, fim de jogo (dorme com o jogo rodando)
 constexpr int Player = 4;   // entidade do jogador
 constexpr int Ghost = 3;    // os 4 fantasmas: mesma prioridade (empate = revezam)
 constexpr int Graphics = 1; // desenho: segundo plano

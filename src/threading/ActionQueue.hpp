@@ -1,9 +1,11 @@
 #pragma once
 // Entrada (ISRs) -> jogo.
-//   - EVENTOS (botoes, Quit): fila escrita pelas ISRs e lida pela thread do jogo; nenhum se perde.
+//   - EVENTOS (botoes, Quit): buffer circular de tamanho fixo escrito pelas ISRs e lido pela thread do jogo.
+//     Sem alocacao dinamica (ISR nao pode usar o heap). Se encher, o evento NOVO e descartado.
 //     O acesso e protegido por secao critica (interrupcoes mascaradas), nao por mutex: ISR nao bloqueia.
 //   - DIRECAO (inclinacao): vai para um DesiredDirection que o proprio Player le (so o valor mais recente importa).
-#include <utility>
+#include <array>
+#include <cstddef>
 #include <vector>
 
 #include "game/DesiredDirection.hpp"
@@ -23,37 +25,49 @@ public:
      */
     explicit ActionQueue(IInterruptAdapter& irq) : irq_(irq) {}
 
+    /** Capacidade do buffer circular de eventos. */
+    static constexpr std::size_t kCapacity = 16;
+
     /**
-     * Chamado pelas ISRs (ou por uma leitura do hardware).
+     * Chamado pelas ISRs (ou por uma leitura do hardware). Nao aloca memoria.
      * Acoes de direcao (Up/Down/Left/Right) atualizam a direcao desejada; as demais
-     * viram eventos enfileirados dentro de uma secao critica.
+     * viram eventos gravados no buffer circular dentro de uma secao critica.
      *
-     * Parametro actions: acoes de entrada lidas.
+     * Parametro a: acao de entrada lida.
+     * Retorno: false se o evento foi descartado porque o buffer estava cheio.
      */
-    void push(const std::vector<InputAction>& actions) {
-        std::vector<InputAction> events;
-        for (InputAction a : actions) {
-            switch (a) {
-                case InputAction::Up: direction_.set(0, -1); break;
-                case InputAction::Down: direction_.set(0, 1); break;
-                case InputAction::Left: direction_.set(-1, 0); break;
-                case InputAction::Right: direction_.set(1, 0); break;
-                default: events.push_back(a); break;
-            }
+    bool push(InputAction a) {
+        switch (a) {
+            case InputAction::Up: direction_.set(0, -1); return true;
+            case InputAction::Down: direction_.set(0, 1); return true;
+            case InputAction::Left: direction_.set(-1, 0); return true;
+            case InputAction::Right: direction_.set(1, 0); return true;
+            default: break;
         }
-        if (events.empty()) return;
         CriticalSection cs(irq_);
-        events_.insert(events_.end(), events.begin(), events.end());
+        if (count_ == kCapacity) return false; // cheio: descarta o evento novo
+        buf_[(head_ + count_) % kCapacity] = a;
+        ++count_;
+        return true;
     }
 
     /**
-     * Retira todos os eventos pendentes (botoes/Quit), esvaziando a fila, dentro de secao critica.
+     * Retira todos os eventos pendentes (botoes/Quit), esvaziando o buffer. A copia para o buffer local
+     * e feita dentro da secao critica (sem alocar); o vector e montado depois, ja fora dela.
      *
      * Retorno: eventos pendentes, do mais antigo ao mais novo.
      */
     std::vector<InputAction> drainEvents() {
-        CriticalSection cs(irq_);
-        return std::exchange(events_, {});
+        std::array<InputAction, kCapacity> local;
+        std::size_t n;
+        {
+            CriticalSection cs(irq_);
+            n = count_;
+            for (std::size_t i = 0; i < n; ++i) local[i] = buf_[(head_ + i) % kCapacity];
+            head_ = 0;
+            count_ = 0;
+        }
+        return std::vector<InputAction>(local.begin(), local.begin() + n);
     }
 
     /** Retorno: referencia a direcao desejada mais recente (lida pelo Player). */
@@ -62,7 +76,9 @@ public:
 private:
     IInterruptAdapter& irq_;
     DesiredDirection direction_;
-    std::vector<InputAction> events_;
+    std::array<InputAction, kCapacity> buf_{}; // buffer circular de eventos
+    std::size_t head_{0};                      // indice do evento mais antigo
+    std::size_t count_{0};                     // eventos pendentes
 };
 
 } // namespace pac

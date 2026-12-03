@@ -18,7 +18,7 @@ bool InputThread::start() {
     attachIsrs();
     // Botoes: interrupcao no INSTANTE da pressao (EXTI). O callback so aciona a linha; o despachante roda a ISR.
     input_.onButton([this](Button b) { irq_.raise(b == Button::A ? Irq::ButtonA : Irq::ButtonB); });
-    thread_ = threads_.createThread({"HwSim", 0}, [this] { hardwareLoop(); });
+    thread_ = threads_.createThread({"HwSim", prio::Input}, [this] { hardwareLoop(); });
     return true;
 }
 
