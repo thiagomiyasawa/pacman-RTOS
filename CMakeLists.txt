@@ -24,9 +24,11 @@ target_include_directories(sprite_packer PRIVATE third_party)
 set(GEN_DIR ${CMAKE_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GEN_DIR})
 file(GLOB_RECURSE SPRITE_PNGS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/*.png)
+# Os fantasmas sao recoloridos a partir do blinky (ver loadSprites): os PNGs das outras cores nao sao embutidos.
+list(FILTER SPRITE_PNGS EXCLUDE REGEX "/ghost_images/(pinky|inky|clyde)/")
 add_custom_command(
     OUTPUT ${GEN_DIR}/sprites_data.cpp
-    COMMAND sprite_packer ${CMAKE_SOURCE_DIR}/assets ${GEN_DIR}/sprites_data.cpp
+    COMMAND sprite_packer ${CMAKE_SOURCE_DIR}/assets ${GEN_DIR}/sprites_data.cpp ghost_images/pinky ghost_images/inky ghost_images/clyde
     DEPENDS sprite_packer ${SPRITE_PNGS}
     COMMENT "Convertendo sprites PNG em dados embutidos")
 

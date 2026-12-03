@@ -13,15 +13,22 @@
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
+    if (argc < 3) {
         std::fprintf(stderr, "uso: %s <pasta_assets> <saida.cpp>\n", argv[0]);
         return 1;
     }
     const fs::path root = argv[1];
 
     std::vector<fs::path> files;
-    for (const auto& e : fs::recursive_directory_iterator(root))
-        if (e.is_regular_file() && e.path().extension() == ".png") files.push_back(e.path());
+    // argv[3..]: trechos de caminho (ex.: "ghost_images/pinky") cujos PNGs NAO sao embutidos
+    for (const auto& e : fs::recursive_directory_iterator(root)) {
+        if (!e.is_regular_file() || e.path().extension() != ".png") continue;
+        const std::string rel = fs::relative(e.path(), root).generic_string();
+        bool skip = false;
+        for (int i = 3; i < argc; ++i)
+            if (rel.find(argv[i]) != std::string::npos) skip = true;
+        if (!skip) files.push_back(e.path());
+    }
     std::sort(files.begin(), files.end());
 
     std::FILE* out = std::fopen(argv[2], "w");

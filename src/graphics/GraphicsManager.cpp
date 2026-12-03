@@ -154,7 +154,7 @@ void GraphicsManager::textCentered(float cx, float y, const std::string& s, int 
 
 namespace {
 
-constexpr float kSpriteScale = 1.5f; // sprites maiores que a celula, como nos jogos de arcade
+constexpr float kSpriteScale = 1.0f; // sprites do tamanho da celula, cabem nos corredores
 constexpr double kRadToDeg = 57.29577951308232;
 
 constexpr Color kBlack{0, 0, 0, 255};

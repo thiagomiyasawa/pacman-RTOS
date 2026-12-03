@@ -1,6 +1,7 @@
 #pragma once
 // PORT: contrato que qualquer biblioteca grafica precisa cumprir.
 // Nada aqui depende de SDL (ou de qualquer outra lib externa).
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -97,6 +98,34 @@ public:
      * Retorno: identificador da textura, ou -1 em caso de falha.
      */
     virtual TextureId createTexture(int w, int h, const std::uint8_t* rgba) = 0;
+
+    /**
+     * Cria uma textura a partir de um sprite-base cujo corpo e vermelho, trocando o vermelho pela cor body.
+     * Olhos e pupilas (brancos/azuis) ficam intactos; o vermelho da a intensidade (sombreamento).
+     *
+     * Implementacao padrao: materializa uma copia recolorida (bom para PC). Um adapter de hardware com
+     * pouca RAM deve SOBRESCREVER: guardar so (rgba, body) e aplicar recolorRed() durante o blit, sem
+     * alocar a textura. Por isso rgba deve permanecer valido (dados const na flash).
+     *
+     * Parametro w, h: dimensoes. Parametro rgba: pixels RGBA8 do sprite-base (w*h*4 bytes).
+     * Parametro body: cor RGB do corpo. Retorno: identificador da textura, ou -1 em caso de falha.
+     */
+    virtual TextureId createRecoloredTexture(int w, int h, const std::uint8_t* rgba, const std::uint8_t body[3]) {
+        if (!rgba) return -1;
+        std::vector<std::uint8_t> px(rgba, rgba + static_cast<std::size_t>(w) * h * 4);
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4) recolorRed(&px[i], body);
+        return createTexture(w, h, px.data());
+    }
+
+    /**
+     * Troca, in place, o pixel RGBA por uma versao com o vermelho substituido por body (se for vermelho).
+     * Util tanto na copia do PC quanto no blit de um adapter embarcado (por pixel, sem alocar).
+     */
+    static void recolorRed(std::uint8_t* px, const std::uint8_t body[3]) {
+        const int r = px[0], g = px[1], b = px[2];
+        if (r > g + 40 && r > b + 40)
+            for (int c = 0; c < 3; ++c) px[c] = static_cast<std::uint8_t>(body[c] * r / 255);
+    }
 
     /**
      * Desenha uma textura, escalada para w x h, com rotacao opcional.
